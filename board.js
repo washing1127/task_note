@@ -27,6 +27,7 @@ function normalize(rows) {
         ![1, 2, 3].includes(x.rank) ||
         !Number.isFinite(x.created) ||
         (x.done != null && !Number.isFinite(x.done)) ||
+        (x.dueAt != null && !validDue(x.dueAt)) ||
         typeof x.note !== "string"
       )
         throw Error("备份条目无效");
@@ -149,7 +150,7 @@ function dismiss() {
   popup.panel.remove();
   popup = null;
 }
-function showList(anchor, items, completed) {
+function showList(anchor, items, completed, heading) {
   const repeat = popup?.anchor === anchor;
   dismiss();
   if (repeat) return;
@@ -157,11 +158,11 @@ function showList(anchor, items, completed) {
   panel.className = "task-list" + (completed ? " done" : "");
   panel.tabIndex = -1;
   panel.setAttribute("role", "region");
-  const label = completed ? "已完成" : "更多待办";
+  const label = heading || (completed ? "已完成" : "更多待办");
   panel.setAttribute("aria-label", label);
   panel.innerHTML =
     "<small>" +
-    label +
+    esc(label) +
     " · " +
     items.length +
     "</small>" +
@@ -328,6 +329,7 @@ window.addEventListener("resize", () => {
   if (resizeFrame) return;
   resizeFrame = requestAnimationFrame(() => {
     resizeFrame = 0;
+    drawSchedule();
     fitLanes();
   });
 });
@@ -343,7 +345,207 @@ document.addEventListener("keydown", (e) => {
     $("search").select();
   }
 });
+const hourMs = 3600000;
+const pad = (n) => String(n).padStart(2, "0");
+function localDay(d) {
+  return [
+    String(d.getFullYear()).padStart(4, "0"),
+    pad(d.getMonth() + 1),
+    pad(d.getDate()),
+  ].join("-");
+}
+function validDue(value) {
+  const d = new Date(value);
+  return (
+    Number.isSafeInteger(value) &&
+    d.getFullYear() >= 1 &&
+    d.getFullYear() <= 9999 &&
+    !d.getMinutes() &&
+    !d.getSeconds() &&
+    !d.getMilliseconds()
+  );
+}
+for (let h = 0; h < 24; h++)
+  $("dueHour").add(new Option(pad(h) + ":00", pad(h)));
+function setDue(value) {
+  const d = value == null ? null : new Date(value);
+  $("dueDay").value = d ? localDay(d) : "";
+  $("dueHour").value = d ? pad(d.getHours()) : "18";
+  $("dueDay").disabled = $("dueHour").disabled = $("dueControls").hidden = !d;
+  $("addDue").hidden = !!d;
+}
+$("addDue").onclick = () => {
+  const next = new Date();
+  next.setHours(next.getHours() + 1, 0, 0, 0);
+  setDue(next.getTime());
+  $("form").dispatchEvent(new Event("input"));
+};
+$("clearDue").onclick = () => {
+  setDue(null);
+  $("form").dispatchEvent(new Event("input"));
+};
+function selectedDue() {
+  const day = $("dueDay").value;
+  return day
+    ? new Date(day + "T" + $("dueHour").value + ":00:00").getTime()
+    : null;
+}
+function updateDueWarning(current) {
+  const due = selectedDue();
+  let count = 0;
+  if (due != null && !current?.done) {
+    for (const project of data) {
+      if (project.done) continue;
+      for (const t of project.tasks)
+        if (t.id !== current?.id && !t.done && t.dueAt === due) count++;
+    }
+  }
+  $("dueWarning").textContent =
+    count >= 2 ? `该时段已有 ${count} 个任务，请合理安排时间。` : "";
+}
+const segments = [...$("schedule").children];
+function drawSchedule() {
+  const now = Date.now();
+  const q = $("search").value.trim().toLowerCase();
+  const points = [];
+  for (const project of data) {
+    if (project.done) continue;
+    const showAll = project.title.toLowerCase().includes(q);
+    for (const task of project.tasks) {
+      if (
+        task.done ||
+        task.dueAt == null ||
+        (!showAll && !task.title.toLowerCase().includes(q))
+      )
+        continue;
+      points.push({ project, task, hours: (task.dueAt - now) / hourMs });
+    }
+  }
+  $("pointTip").hidden = true;
+  if (!points.length) {
+    segments.forEach((segment) => {
+      segment.replaceChildren();
+      segment.style.removeProperty("height");
+    });
+    return;
+  }
+  points.sort((a, b) => a.hours - b.hours || order(a.task, b.task));
+  // The outer intervals have no fixed limit. Fit their extent to the scheduled tasks.
+  const edges = [
+    Math.min(-24, points[0].hours),
+    0,
+    24,
+    72,
+    168,
+    Math.max(336, points.at(-1).hours),
+  ];
+  const widths = segments.map((s) => s.clientWidth);
+  const tracks = segments.map(() => []);
+  const buttons = [];
+  // Group by exact time before placing dots. Nearby hours stay distinct.
+  const slots = new Map();
+  for (const point of points) {
+    const key = point.task.dueAt;
+    if (!slots.has(key)) slots.set(key, []);
+    slots.get(key).push(point);
+  }
+  for (const slot of slots.values()) {
+    if (slot.length > 2) placeDot(slot[0], slot);
+    else for (const point of slot) placeDot(point);
+  }
+  function placeDot({ project, task, hours }, group) {
+    const i =
+      hours < 0 ? 0 : hours <= 24 ? 1 : hours <= 72 ? 2 : hours <= 168 ? 3 : 4;
+    const fraction = (hours - edges[i]) / (edges[i + 1] - edges[i]);
+    const left = Math.round(fraction * Math.max(0, widths[i] - 22));
+    const ends = tracks[i];
+    let row = ends.findIndex((end) => end <= left);
+    if (row < 0) row = ends.length;
+    ends[row] = left + 22;
+    const date = new Date(task.dueAt);
+    const when = localDay(date) + " " + pad(date.getHours()) + ":00";
+    const label = group
+      ? when + " · 查看同一时段的任务"
+      : project.title + " · " + task.title + "　" + when;
+    const dot = document.createElement("button");
+    dot.className = group ? "due-dot due-group" : "due-dot";
+    if (group) dot.setAttribute("aria-expanded", "false");
+    dot.dataset.task = task.id;
+    dot.setAttribute("aria-label", label);
+    dot.style.left = left + "px";
+    dot.onclick = () => {
+      if (!busy) {
+        $("pointTip").hidden = true;
+        if (group) {
+          const items = group.map(({ project, task }) => ({
+            ...task,
+            title: project.title + " · " + task.title,
+          }));
+          showList(dot, items, false, when);
+        } else edit(task, project);
+      }
+    };
+    dot.onmouseenter = dot.onfocus = () => {
+      const tip = $("pointTip"),
+        rect = dot.getBoundingClientRect();
+      tip.textContent = label;
+      tip.hidden = false;
+      tip.style.left =
+        Math.min(
+          innerWidth - tip.offsetWidth - 8,
+          Math.max(8, rect.left + 11 - tip.offsetWidth / 2),
+        ) + "px";
+      tip.style.top =
+        (rect.top > tip.offsetHeight + 12
+          ? rect.top - tip.offsetHeight - 5
+          : rect.bottom + 5) + "px";
+    };
+    dot.onmouseleave = dot.onblur = () => {
+      $("pointTip").hidden = true;
+    };
+    buttons.push({ i, row, dot });
+  }
+  // Fit two overlapping times in the fixed track. Only denser stacks scroll.
+  const depth = Math.max(...tracks.map((t) => t.length));
+  segments.forEach((s) => {
+    s.replaceChildren();
+    s.style.height = Math.max(2, depth) * 17 + "px";
+  });
+  for (const { i, row, dot } of buttons) {
+    if (tracks[i].length > 1) {
+      dot.style.height = "17px";
+      dot.style.top = row * 17 + "px";
+    } else {
+      dot.style.top = "6px";
+    }
+    segments[i].append(dot);
+  }
+}
+let lastMinute = Math.floor(Date.now() / 60000);
+function tickSchedule() {
+  const minute = Math.floor(Date.now() / 60000);
+  if (minute === lastMinute || $("editor").open || popup) return;
+  lastMinute = minute;
+  if (!$("schedule").querySelector(".due-dot")) return;
+  const focused = document.activeElement?.dataset.task;
+  drawSchedule();
+  if (focused)
+    $("timeline")
+      .querySelector(`[data-task="${focused}"]`)
+      ?.focus({ preventScroll: true });
+}
+setInterval(tickSchedule, 10000);
+window.addEventListener("focus", tickSchedule);
+window.addEventListener(
+  "scroll",
+  () => {
+    $("pointTip").hidden = true;
+  },
+  true,
+);
+
 function render() {
+  drawSchedule();
   renderBin();
   dismiss();
   lanes.clear();
@@ -551,6 +753,8 @@ function draft() {
   return JSON.stringify([
     $("name").value,
     $("rank").value,
+    $("dueDay").value,
+    $("dueHour").value,
     $("note").value,
     refs(),
   ]);
@@ -609,6 +813,8 @@ function edit(x, parent) {
   }
   $("name").value = x?.title || "";
   $("rank").value = x?.rank ?? medium;
+  $("dueFields").hidden = !task;
+  setDue(task ? x?.dueAt : null);
   $("note").value = x?.note || "";
   $("formError").textContent = "";
   $("form").querySelector(".primary").disabled = false;
@@ -677,7 +883,12 @@ function edit(x, parent) {
         : "保存并打开 .md ↗";
   }
   updateButton();
-  $("form").oninput = updateButton;
+  $("form").oninput = () => {
+    updateButton();
+    if (task) updateDueWarning(x);
+  };
+  $("dueControls").onchange = $("form").oninput;
+  if (task) updateDueWarning(x);
   $("refs").onclick = () => queueMicrotask(updateButton);
   md.onclick = () => {
     if (busy) return;
@@ -696,11 +907,20 @@ function edit(x, parent) {
       $("name").focus();
       return;
     }
+    const dueAt = task ? selectedDue() : null;
+    if (
+      dueAt != null &&
+      (!validDue(dueAt) || new Date(dueAt).getHours() !== +$("dueHour").value)
+    ) {
+      $("formError").textContent = "请选择有效的本地时间。";
+      return;
+    }
     $("search").value = "";
     const ok = await commit(
       x ? "修改已保存" : task ? "已添加任务" : "已添加项目",
       () => {
         const item = x || make(name, medium, task ? undefined : []);
+        if (task) item.dueAt = dueAt;
         Object.assign(item, {
           title: name,
           rank: +$("rank").value,
@@ -956,6 +1176,7 @@ async function loadThemes(initial = false) {
     if ((css || "") !== appliedCSS) {
       document.body.classList.add("changing-theme");
       custom.replaceSync(css || "");
+      drawSchedule();
       appliedCSS = css || "";
       fitLanes();
       void document.body.offsetWidth;

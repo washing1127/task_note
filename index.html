@@ -56,6 +56,16 @@
         </div>
       </header>
       <div id="warn" role="alert"></div>
+      <div id="timeline" role="region" aria-label="未完成任务的预期完成时间">
+        <div id="schedule">
+          <div></div>
+          <div></div>
+          <div></div>
+          <div></div>
+          <div></div>
+        </div>
+        <div id="pointTip" hidden></div>
+      </div>
       <div id="board"></div>
     </main>
     <dialog id="settings" aria-labelledby="settingsTitle">
@@ -168,6 +178,27 @@
                 <option value="1">低</option>
               </select>
             </div>
+          </div>
+          <div id="dueFields" hidden>
+            <div class="row">
+              <label for="dueDay">预期完成时间（可选）</label>
+              <button type="button" class="quiet push" id="addDue">
+                ＋ 添加时间
+              </button>
+            </div>
+            <div class="row" id="dueControls" hidden>
+              <input
+                id="dueDay"
+                type="date"
+                required
+                disabled
+                min="0001-01-01"
+                max="9999-12-31"
+              />
+              <select id="dueHour" aria-label="预期完成小时"></select>
+              <button type="button" id="clearDue" class="quiet">清除</button>
+            </div>
+            <small id="dueWarning" role="status"></small>
           </div>
           <div class="row note-head">
             <label for="note">详情</label>

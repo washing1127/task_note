@@ -40,12 +40,17 @@ test("MCP 项目、任务和多客户端追加进度", async (t) => {
   const tools = (await clients[0].listTools()).tools.map((tool) => tool.name);
   assert.equal(tools.length, 9);
   const { id: projectId } = await a("create_project", { title: "项目" });
+  const dueAt = new Date(2027, 0, 2, 9).getTime();
   const { id: taskId, rank } = await b("create_task", {
     projectId,
     title: "验证",
     note: "保留",
+    dueAt,
   });
   assert.equal(rank, 2);
+  assert.equal((await a("list_tasks"))[0].dueAt, dueAt);
+  await assert.rejects(b("update_task", { taskId, dueAt: dueAt + 60000 }));
+  await a("update_task", { taskId, dueAt: dueAt + 3600000 });
   if (
     process.platform === "darwin" &&
     existsSync("dist/Task Note.app/Contents/MacOS/TaskNote")
@@ -76,6 +81,9 @@ test("MCP 项目、任务和多客户端追加进度", async (t) => {
   const reader = await connect("重连");
   const task = await reader("get_task", { taskId });
   assert.equal(task.note, "保留");
+  assert.equal(task.dueAt, dueAt + 3600000);
+  await b("update_task", { taskId, dueAt: null });
+  assert.equal((await reader("get_task", { taskId })).dueAt, null);
   assert.deepEqual(
     task.progress
       .slice(0, 2)
@@ -94,4 +102,29 @@ test("MCP 项目、任务和多客户端追加进度", async (t) => {
   assert.equal((await b("list_projects"))[0].remaining, 0);
   assert.equal((await b("reopen_task", { taskId })).done, null);
   assert.deepEqual((await a("get_task", { taskId })).progress, task.progress);
+
+  const other = await a("create_project", { title: "另一个项目" });
+  const first = await a("create_task", { projectId, title: "一", dueAt });
+  const second = await b("create_task", {
+    projectId: other.id,
+    title: "二",
+    dueAt,
+  });
+  assert.equal(second.warning, undefined);
+  const third = await a("create_task", { projectId, title: "三", dueAt });
+  assert.match(third.warning, /已有 2 个任务/);
+  assert.equal((await a("get_task", { taskId: third.id })).warning, undefined);
+  await b("complete_task", { taskId: first.id });
+  assert.equal(
+    (await a("update_task", { taskId: third.id, dueAt })).warning,
+    undefined,
+  );
+  assert.match(
+    (await b("update_task", { taskId, dueAt })).warning,
+    /已有 2 个任务/,
+  );
+  assert.equal(
+    (await b("update_task", { taskId, dueAt: dueAt + 3600000 })).warning,
+    undefined,
+  );
 });

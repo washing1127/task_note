@@ -20,7 +20,7 @@ const read = db.prepare("SELECT body FROM board WHERE id=1");
 const write = db.prepare(
   "UPDATE board SET body=?,revision=revision+1 WHERE id=1",
 );
-const server = new McpServer({ name: "task-note", version: "0.1.0" });
+const server = new McpServer({ name: "task-note", version: "1.1.0" });
 
 // Use the same macOS file reconciler as the desktop client, even when its
 // window is closed. Standalone MCP installations still work without the app.
@@ -56,7 +56,9 @@ function tool(name, description, inputSchema, mutate, run) {
             syncNotes();
           } catch (e) {
             result.warning =
-              "数据库已保存，Markdown 将在下次访问时重试同步。" + e.message;
+              (result.warning || "") +
+              "数据库已保存，Markdown 将在下次访问时重试同步。" +
+              e.message;
           }
         }
         return { content: [{ type: "text", text: JSON.stringify(result) }] };
@@ -92,6 +94,35 @@ const props = {
     )
     .optional(),
 };
+const dueAt = z
+  .number()
+  .int()
+  .refine((value) => {
+    const d = new Date(value);
+    return (
+      d.getFullYear() >= 1 &&
+      d.getFullYear() <= 9999 &&
+      !d.getMinutes() &&
+      !d.getSeconds() &&
+      !d.getMilliseconds()
+    );
+  }, "预期完成时间须为本地整点")
+  .nullable()
+  .optional()
+  .describe("预期完成时间，Unix 毫秒，本地整点，传 null 清除");
+function withDueWarning(rows, result) {
+  if (result.done || result.dueAt == null) return result;
+  let count = 0;
+  for (const project of rows) {
+    if (project.done) continue;
+    for (const task of project.tasks)
+      if (task.id !== result.id && !task.done && task.dueAt === result.dueAt)
+        count++;
+  }
+  return count < 2
+    ? result
+    : { ...result, warning: `该时段已有 ${count} 个任务，请合理安排时间。` };
+}
 function create(fields) {
   const now = Date.now();
   return {
@@ -118,12 +149,13 @@ function task(rows, id) {
   }
   throw Error("找不到任务，请先调用 list_tasks");
 }
-const summary = ({ id, title, rank, created, updated, done }) => ({
+const summary = ({ id, title, rank, created, updated, done, dueAt }) => ({
   id,
   title,
   rank,
   created,
   updated: updated ?? created,
+  dueAt: dueAt ?? null,
   done,
 });
 const peak = (p) =>
@@ -168,7 +200,7 @@ tool(
 tool(
   "create_task",
   "在指定项目内新建任务，已完成的项目会重新打开",
-  { projectId: id, ...props },
+  { projectId: id, ...props, dueAt },
   true,
   (rows, { projectId, ...fields }) => {
     const p = project(rows, projectId),
@@ -176,7 +208,7 @@ tool(
     p.tasks.push(t);
     p.done = null;
     p.updated = t.created;
-    return t;
+    return withDueWarning(rows, t);
   },
 );
 tool(
@@ -197,12 +229,12 @@ tool(
 tool(
   "update_task",
   "只更新指定字段。note 和 refs 会覆盖原值，记录进度请用 append_progress",
-  { taskId: id, ...props, title: props.title.optional() },
+  { taskId: id, ...props, dueAt, title: props.title.optional() },
   true,
   (rows, { taskId, ...fields }) => {
     const [, t] = task(rows, taskId);
     Object.assign(t, fields, { updated: Date.now() });
-    return summary(t);
+    return fields.dueAt == null ? summary(t) : withDueWarning(rows, summary(t));
   },
 );
 tool(
@@ -238,7 +270,7 @@ for (const complete of [true, false]) {
         t.done = complete ? t.updated : null;
         if (!complete) p.done = null;
       }
-      return summary(t);
+      return complete ? summary(t) : withDueWarning(rows, summary(t));
     },
   );
 }
