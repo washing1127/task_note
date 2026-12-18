@@ -20,7 +20,7 @@ const read = db.prepare("SELECT body FROM board WHERE id=1");
 const write = db.prepare(
   "UPDATE board SET body=?,revision=revision+1 WHERE id=1",
 );
-const server = new McpServer({ name: "task-note", version: "1.2.0" });
+const server = new McpServer({ name: "task-note", version: "1.3.0" });
 
 // Use the same macOS file reconciler as the desktop client, even when its
 // window is closed. Standalone MCP installations still work without the app.

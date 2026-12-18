@@ -180,6 +180,52 @@
     }
     NSDictionary *request = message.body;
     NSString *op = request[@"op"], *body = request[@"body"];
+    if ([op isEqual:@"picgoCheck"] || [op isEqual:@"picgoUpload"]) {
+        BOOL upload = [op isEqual:@"picgoUpload"];
+        NSInteger port = [request[@"port"] integerValue];
+        if (port < 1 || port > 65535) { reply(nil,@"请检查 PicGo 端口"); return; }
+        NSString *url = [NSString stringWithFormat:@"http://127.0.0.1:%ld/%@",
+            (long)port, upload ? @"upload" : @"heartbeat"];
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:url]];
+        req.HTTPMethod = @"POST";
+        req.timeoutInterval = upload ? 60 : 4;
+        [req setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+        NSURL *file = nil;
+        if (upload) {
+            NSDictionary *types = @{@"image/png":@"png", @"image/jpeg":@"jpg",
+                @"image/gif":@"gif", @"image/webp":@"webp"};
+            NSString *ext = types[request[@"type"]];
+            NSData *image = [body isKindOfClass:NSString.class] ?
+                [[NSData alloc] initWithBase64EncodedString:body options:0] : nil;
+            if (!ext || !image.length || image.length > 20*1024*1024) {
+                reply(nil,@"图片格式不支持或超过 20 MB"); return;
+            }
+            NSString *name = [NSUUID.UUID.UUIDString stringByAppendingPathExtension:ext];
+            file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:name]];
+            if (![image writeToURL:file options:NSDataWritingWithoutOverwriting error:nil]) {
+                reply(nil,@"无法暂存图片"); return;
+            }
+            // PicGo reads the system clipboard for an empty list. Always specify our file.
+            req.HTTPBody = [NSJSONSerialization dataWithJSONObject:@{@"list":@[file.path]} options:0 error:nil];
+        } else req.HTTPBody = [@"{}" dataUsingEncoding:NSUTF8StringEncoding];
+        [[NSURLSession.sharedSession dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+            if (file) [NSFileManager.defaultManager removeItemAtURL:file error:nil];
+            id json = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
+            id result = [json isKindOfClass:NSDictionary.class] && [json[@"success"] isEqual:@YES] ? json[@"result"] : nil;
+            NSString *value = nil;
+            if (!upload && [result isEqual:@"alive"]) value = @"alive";
+            if (upload && [result isKindOfClass:NSArray.class] && [result count] == 1 &&
+                [result[0] isKindOfClass:NSString.class]) value = result[0];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (error || ![response isKindOfClass:NSHTTPURLResponse.class] ||
+                    [(NSHTTPURLResponse *)response statusCode] != 200)
+                    reply(nil,@"无法连接 PicGo，请检查应用、服务开关和端口。");
+                else if (!value.length) reply(nil,upload ? @"上传失败，请检查 PicGo 图床配置和日志。" : @"未检测到 PicGo 服务。");
+                else reply(value,nil);
+            });
+        }] resume];
+        return;
+    }
     if ([op isEqual:@"themes"]) {
         NSError *error = nil;
         NSDictionary *list = [self themeList:request[@"theme"] error:&error];

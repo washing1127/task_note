@@ -6,7 +6,7 @@
     <title>项目清单 · Task Note</title>
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: http:; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <link rel="stylesheet" href="theme.css" />
   </head>
@@ -107,6 +107,22 @@
           /><output for="transparency" id="transparencyValue">0%</output></label
         >
         <small id="themeError" role="alert"></small>
+      </fieldset>
+      <fieldset id="images" hidden>
+        <legend>图床</legend>
+        <div class="row">
+          <select id="imageService" aria-label="粘贴图片时">
+            <option value="">关闭自动上传</option>
+            <option value="picgo">PicGo.app</option>
+          </select>
+          <button id="checkPicgo">检查连接</button>
+        </div>
+        <div class="row picgo-port">
+          <span>本机端口</span>
+          <input id="picgoPort" aria-label="PicGo 本机端口" type="number" min="1" max="65535" required value="36677" />
+        </div>
+        <small>开启后，粘贴到正文的图片会上传到 PicGo 当前图床，并插入 Markdown 链接。检查连接不会上传图片。</small>
+        <small id="picgoStatus" role="status"></small>
       </fieldset>
       <fieldset>
         <legend>备份</legend>
@@ -211,6 +227,7 @@
             rows="5"
             placeholder="记录进展、下一步或要检查的地方"
           ></textarea>
+          <small id="imageStatus" role="status"></small>
           <div id="history"></div>
           <div class="row links">
             <span id="linkLabel"></span
@@ -232,6 +249,7 @@
       </form>
     </dialog>
     <div id="toast" hidden role="status"></div>
+    <script src="editor.bundle.js"></script>
     <script src="board.js"></script>
   </body>
 </html>

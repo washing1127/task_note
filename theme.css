@@ -1181,3 +1181,71 @@ body.effects {
   border-radius: 50%;
   background: radial-gradient(circle, var(--accent) 5px, var(--ring) 5px);
 }
+#imageService {
+  flex: 1;
+}
+.picgo-port {
+  margin-top: 10px;
+  font-size: 14px;
+  justify-content: space-between;
+}
+#picgoPort {
+  width: 108px;
+}
+#imageStatus:not(:empty) {
+  display: block;
+  margin-top: 6px;
+}
+#imageStatus.error, #picgoStatus.error {
+  color: var(--danger);
+}
+
+#form .cm-editor {
+  border: 1px solid var(--control);
+  border-radius: 9px;
+  background: var(--surface);
+  overflow: hidden;
+  font-size: 14px;
+}
+#form .cm-focused {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--ring);
+}
+#form .cm-scroller {
+  font: inherit;
+  line-height: 1.7;
+  min-height: 130px;
+  max-height: min(40vh, 460px);
+  overflow: auto;
+}
+#form .cm-content {
+  padding: 9px 8px;
+  caret-color: var(--ink);
+}
+#form .cm-placeholder, .md-syntax { color: var(--muted); }
+.md-h1, .md-h2, .md-h3, .md-h4, .md-h5, .md-h6, .md-bold { font-weight: 650; }
+.md-h1 { font-size: 1.45em; }
+.md-h2 { font-size: 1.25em; }
+.md-h3 { font-size: 1.12em; }
+.md-italic { font-style: italic; }
+.md-strike { text-decoration: line-through; }
+.md-link, .md-bullet, .md-check { color: var(--accent); }
+#form .md-quote {
+  border-left: 3px solid var(--accent);
+  padding-left: 9px;
+  color: var(--muted);
+}
+.md-code, .md-inline-code {
+  background: var(--tile);
+  font: 13px/1.7 ui-monospace, monospace;
+}
+.md-inline-code { padding: 2px 4px; border-radius: 4px; }
+#form .cm-content img.md-image {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  margin: 5px 0;
+  border-radius: 6px;
+  cursor: text;
+}

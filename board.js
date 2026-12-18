@@ -887,11 +887,125 @@ function draft() {
     refs(),
   ]);
 }
+let uploading = false;
+function imageStatus(id, text, error = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("error", error);
+}
+function picgoPort() {
+  const input = $("picgoPort");
+  if (!input.checkValidity()) throw Error("端口须为 1 到 65535 的整数。");
+  return input.valueAsNumber;
+}
+if (native) {
+  $("images").hidden = false;
+  const service = $("imageService");
+  const port = $("picgoPort");
+  const pref = "task-note.picgo";
+  try {
+    const saved = JSON.parse(localStorage.getItem(pref));
+    if (saved) {
+      port.value = saved.port;
+      service.value = saved.enabled ? "picgo" : "";
+    }
+  } catch {
+    imageStatus("picgoStatus", "无法读取图床设置。", true);
+  }
+  service.onchange = port.onchange = () => {
+    try {
+      const enabled = service.value === "picgo";
+      localStorage.setItem(pref, JSON.stringify({
+        enabled, port: enabled ? picgoPort() : port.valueAsNumber || 36677,
+      }));
+      imageStatus("picgoStatus", "");
+    } catch (e) {
+      imageStatus("picgoStatus", "设置未保存。" + e.message, true);
+    }
+  };
+  $("checkPicgo").onclick = async () => {
+    $("checkPicgo").disabled = true;
+    imageStatus("picgoStatus", "正在检查…");
+    try {
+      await native.postMessage({ op: "picgoCheck", port: picgoPort() });
+      imageStatus("picgoStatus", "已连接 PicGo。");
+    } catch (e) {
+      imageStatus("picgoStatus", e.message, true);
+    } finally {
+      $("checkPicgo").disabled = false;
+    }
+  };
+}
+async function uploadImage(file, port) {
+  if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(file.type))
+    throw Error("支持 PNG、JPEG、GIF 和 WebP 图片。");
+  if (file.size > 20 * 1024 * 1024) throw Error("单张图片不能超过 20 MB。");
+  const body = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(Error("无法读取图片。"));
+    reader.onload = () => resolve(reader.result.split(",")[1]);
+    reader.readAsDataURL(file);
+  });
+  const result = await native.postMessage({ op: "picgoUpload", port, type: file.type, body });
+  let url;
+  try {
+    url = new URL(result);
+  } catch {}
+  if (!url || !["https:", "http:"].includes(url.protocol))
+    throw Error("PicGo 未返回有效的图片网址，请检查图床记录。");
+  return "![图片](" + url.href.replaceAll("(", "%28").replaceAll(")", "%29") + ")";
+}
+async function pasteImages(event) {
+  if (!native) return;
+  const files = [...(event.clipboardData?.files || [])].filter(f => f.type.startsWith("image/"));
+  if (!files.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (uploading || busy) return;
+  if ($("imageService").value !== "picgo") {
+    imageStatus("imageStatus", "请先在设置的「图床」中开启 PicGo 自动上传。");
+    return;
+  }
+  const note = $("note");
+  const controls = [$("remove"), $("openNote"), $("form").querySelector(".primary")];
+  const disabled = controls.map(b => b.disabled);
+  let range = noteEditor?.selection();
+  let start = note.selectionStart, end = note.selectionEnd;
+  uploading = note.readOnly = true;
+  noteEditor?.readOnly(true);
+  controls.forEach(b => b.disabled = true);
+  try {
+    const port = picgoPort();
+    await native.postMessage({ op: "picgoCheck", port });
+    for (const [i, file] of files.entries()) {
+      imageStatus("imageStatus", "正在上传图片 " + (i + 1) + "/" + files.length + "…");
+      const link = await uploadImage(file, port);
+      const text = (i ? "\n" : "") + link;
+      if (noteEditor) {
+        noteEditor.insert(text, range);
+        range = noteEditor.selection();
+      } else {
+        note.setRangeText(text, start, end, "end");
+        start = end = note.selectionEnd;
+        note.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+    imageStatus("imageStatus", "图片已上传，链接已插入正文。");
+  } catch (e) {
+    imageStatus("imageStatus", e.message, true);
+  } finally {
+    uploading = note.readOnly = false;
+    noteEditor?.readOnly(false);
+    controls.forEach((b, i) => b.disabled = disabled[i]);
+  }
+}
+const noteEditor = window.createNoteEditor?.($("note"), pasteImages);
+if (!noteEditor) $("note").addEventListener("paste", pasteImages);
+
 let initialDraft;
 function dismissDialog(dialog) {
   if (
     dialog === $("editor") &&
-    (busy ||
+    (busy || uploading ||
       (draft() !== initialDraft &&
         !confirm("还有未保存的修改。放弃修改并关闭吗？")))
   )
@@ -944,6 +1058,8 @@ function edit(x, parent) {
   $("dueFields").hidden = !task;
   setDue(task ? x?.dueAt : null);
   $("note").value = x?.note || "";
+  noteEditor?.reset($("note").value);
+  imageStatus("imageStatus", "");
   $("formError").textContent = "";
   $("form").querySelector(".primary").disabled = false;
   $("remove").disabled = false;
@@ -1030,6 +1146,7 @@ function edit(x, parent) {
     save(false);
   };
   async function save(openAfter) {
+    if (uploading) return;
     const name = $("name").value.trim();
     if (!name) {
       $("name").focus();
