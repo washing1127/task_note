@@ -1,0 +1,300 @@
+:root {
+  color-scheme: dark;
+  --surface: #203747;
+  --page: transparent;
+  --tile: #ffffff13;
+  --ink: #fff;
+  --muted: #d6e4ef;
+  --faint: #d4e0eb;
+  --line: #ffffff35;
+  --control: #ffffff40;
+  --accent: #9df4da;
+  --strong: #dffff6;
+  --tint: #65e6be30;
+  --hover: #a2f7dc42;
+  --danger: #ffbbb7;
+  --check: #ffffffe0;
+  --ring: #a4ffe150;
+  --dash: #ffffff94;
+  --card-size: 112px;
+}
+html,
+body {
+  background: transparent;
+}
+/* macOS supplies the only blur. These layers just tint it. */
+body {
+  background-color: rgba(10, 30, 44, 0.48);
+}
+main {
+  padding: 48px clamp(26px, 3.4vw, 58px) 11px;
+}
+header {
+  margin-bottom: 22px;
+}
+.brand img {
+  width: 47px;
+  height: 47px;
+}
+h1 {
+  font-weight: 600;
+  letter-spacing: 1px;
+}
+#info {
+  font-size: 13px;
+}
+button,
+section,
+.card,
+.search {
+  color: white;
+}
+section {
+  background: linear-gradient(117deg, #accdea26, #6993b421 65%, #e3efff16);
+  border: 1px solid #e1f4ff45;
+  box-shadow:
+    inset 0 1px #ffffff13,
+    0 6px 28px #02183014;
+  border-radius: 21px;
+  padding: 14px 19px 18px;
+}
+.name {
+  font-weight: 560;
+  font-size: 17px;
+}
+.lane {
+  gap: 13px;
+  margin-top: 12px;
+}
+.card,
+.box,
+.add,
+.more,
+.search {
+  isolation: isolate;
+  position: relative;
+  border-radius: 14px;
+  background: none;
+  border: 0;
+}
+.card {
+  padding: 13px;
+  gap: 11px;
+}
+.card:hover,
+.card:focus-within,
+.box:hover,
+.add:hover,
+.more:hover {
+  background: #ffffff18;
+  box-shadow:
+    inset 0 0 0 1px #ffffff80,
+    0 5px 15px #11263926;
+  color: #fff;
+}
+.card .title {
+  font-size: 14px;
+  font-weight: 530;
+  text-shadow: 0 1px 4px #02182f66;
+  color: white;
+}
+.box {
+  width: 53px;
+  gap: 8px;
+  font-size: 14px;
+}
+.box:after,
+.add:after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+}
+.box:after {
+  background: #39d5ae32;
+  border: 1px solid #91ffdb78;
+  z-index: -1;
+}
+.add:after {
+  border: 1px dashed #ffffffb0;
+}
+.add svg {
+  width: 25px;
+  height: 25px;
+}
+.more {
+  font-weight: 540;
+}
+.search {
+  height: 40px;
+}
+#search {
+  background: #091e3630;
+  color: white;
+  border-color: #ffffff42;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.search svg {
+  color: white;
+}
+kbd {
+  background: #ffffff13;
+  color: #eff7ff;
+}
+input[type="checkbox"] {
+  background: #ffffff0a;
+  border: 1.6px solid #f4faffdd;
+  box-shadow: 0 1px 4px #16314919;
+}
+input[type="checkbox"]:checked {
+  background: #1e9e81;
+}
+button.primary {
+  background: #92f1d8;
+  color: #0e403b;
+  font-size: 14px;
+  border: 0;
+  box-shadow: inset 0 1px 1px #fff9;
+}
+button.primary:hover {
+  background: #b6f8e7;
+  color: #0e403b;
+}
+footer {
+  margin-top: 4px;
+  padding-top: 13px;
+}
+.storage {
+  color: #e4f0fa;
+}
+.task-list,
+dialog,
+#toast {
+  background: #182f40f7;
+
+  border: 1px solid #ffffff46;
+  box-shadow:
+    inset 0 1px #ffffff19,
+    0 18px 60px #00192e47;
+}
+dialog::backdrop {
+  background: #0619287a;
+}
+form input,
+form textarea,
+form select {
+  background-color: #ffffff10;
+}
+form input::placeholder,
+textarea::placeholder {
+  color: #c0d2dc;
+}
+form .quiet {
+  color: #ddf3ff;
+}
+.task-list .plain {
+  color: #f1f8ff;
+}
+@media (max-width: 720px) {
+  :root {
+    --card-size: 99px;
+  }
+  main {
+    padding: 42px 14px 14px;
+  }
+  .lane {
+    gap: 8px;
+  }
+  .card {
+    padding: 9px;
+    gap: 7px;
+  }
+  .card .title {
+    font-size: 13px;
+  }
+  .box {
+    width: 40px;
+  }
+
+  section {
+    padding: 12px;
+  }
+}
+.card,
+.more {
+  background: linear-gradient(125deg, #18334568, #16263842);
+  box-shadow:
+    inset 0 0 0 1px #def5ff52,
+    inset 0 2px 0 #ffffff13,
+    0 4px 14px #081b3010;
+}
+.card:hover,
+.more:hover {
+  background: #1026387d;
+}
+.box {
+  background: #083b3c66;
+}
+.search {
+  border: 1px solid #ffffff38;
+}
+.add {
+  background: #1b384730;
+}
+.add:hover {
+  background: #ffffff22;
+}
+
+@media (max-height: 740px) {
+  main {
+    padding-top: 42px;
+  }
+  header {
+    margin-bottom: 16px;
+  }
+  section {
+    margin-bottom: 12px;
+    padding-block: 12px 14px;
+  }
+  .lane {
+    margin-top: 8px;
+  }
+  footer {
+    margin-top: 0;
+  }
+}
+
+button,
+input,
+select,
+textarea,
+.card {
+  transition: none;
+}
+button:active,
+.card:hover,
+.card:focus-within {
+  transform: none;
+}
+.locate {
+  animation: none;
+  border-color: #91dcc778;
+}
+@media (prefers-reduced-transparency: reduce) {
+  body {
+    background-color: #1b3041;
+  }
+}
+
+#settingsButton {
+  border-radius: 13px;
+  background: #ffffff0d;
+}
+#settingsButton:hover {
+  background: #ffffff20;
+}
+dialog::backdrop {
+  backdrop-filter: none;
+}

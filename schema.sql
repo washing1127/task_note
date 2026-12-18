@@ -1,0 +1,11 @@
+CREATE TABLE IF NOT EXISTS board (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ revision INTEGER NOT NULL DEFAULT 0,
+ body TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(body))
+);
+INSERT OR IGNORE INTO board(id) VALUES(1);
+CREATE TABLE IF NOT EXISTS markdown_index (
+ id INTEGER PRIMARY KEY CHECK(id = 1),
+ files TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(files))
+);
+INSERT OR IGNORE INTO markdown_index(id) VALUES(1);

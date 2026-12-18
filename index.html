@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>项目清单 · Task Note</title>
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="stylesheet" href="theme.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <div class="brand">
+          <img width="46" height="46" src="mark.svg" alt="" />
+          <div>
+            <h1>项目清单</h1>
+            <div id="info" class="meta"></div>
+          </div>
+        </div>
+        <div class="tools">
+          <div class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="7" />
+              <path d="m16 16 5 5" />
+            </svg>
+            <input
+              type="search"
+              id="search"
+              placeholder="搜索项目或任务"
+              aria-label="搜索项目或任务"
+              aria-keyshortcuts="Meta+F"
+            /><kbd>⌘ F</kbd>
+          </div>
+          <button class="primary" id="create">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M12 5v14" /></svg
+            >新建项目
+          </button>
+          <button
+            id="settingsButton"
+            title="设置"
+            aria-label="设置"
+            aria-haspopup="dialog"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M10 2h4l.6 2.5 2.1.9 2.2-1.3 2.8 2.8-1.3 2.2.9 2.1 2.5.6v4l-2.5.6-.9 2.1 1.3 2.2-2.8 2.8-2.2-1.3-2.1.9-.6 2.5h-4l-.6-2.5-2.1-.9-2.2 1.3-2.8-2.8 1.3-2.2-.9-2.1-2.5-.6v-4l2.5-.6.9-2.1-1.3-2.2 2.8-2.8 2.2 1.3 2.1-.9Z"
+                transform="translate(2 .5) scale(.833)"
+              />
+              <circle cx="12" cy="12" r="3.5" />
+            </svg>
+          </button>
+        </div>
+      </header>
+      <div id="warn" role="alert"></div>
+      <div id="board"></div>
+    </main>
+    <dialog id="settings" aria-labelledby="settingsTitle">
+      <div class="row">
+        <h2 id="settingsTitle">设置</h2>
+        <button id="closeSettings" class="push quiet" aria-label="关闭设置">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 6 12 12M6 18 18 6" />
+          </svg>
+        </button>
+      </div>
+      <fieldset>
+        <legend>主题</legend>
+        <div class="row">
+          <select id="theme" aria-label="主题">
+            <option value="">默认</option>
+          </select>
+          <button class="quiet" id="folder" title="在访达中打开主题文件夹">
+            打开主题文件夹 ↗
+          </button>
+        </div>
+        <small id="themeHint">每个主题一个子文件夹，内含 theme.css</small>
+        <label for="blur"
+          >毛玻璃<input
+            id="blur"
+            type="range"
+            min="0"
+            max="100"
+            value="0"
+          /><output for="blur" id="blurValue">0%</output></label
+        >
+        <label for="transparency"
+          >透明度<input
+            id="transparency"
+            type="range"
+            min="0"
+            max="100"
+            value="0"
+          /><output for="transparency" id="transparencyValue">0%</output></label
+        >
+        <small id="themeError" role="alert"></small>
+      </fieldset>
+      <fieldset>
+        <legend>备份</legend>
+        <div class="row">
+          <button id="backup">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+              /></svg
+            >导出备份
+          </button>
+          <button id="restore">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 15V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+              /></svg
+            >导入备份
+          </button>
+          <input hidden id="file" type="file" accept=".json" />
+        </div>
+      </fieldset>
+      <button id="openBin">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+        </svg>
+        回收站 <span id="binCount">0</span
+        ><small class="push">保留 10 天　›</small>
+      </button>
+    </dialog>
+    <dialog id="bin" aria-labelledby="binTitle">
+      <div class="row">
+        <h2 id="binTitle">回收站</h2>
+        <button class="quiet push" id="closeBin">返回设置</button>
+      </div>
+      <p class="meta">删除后保留 10 天。恢复项目时会一起恢复其中的任务。</p>
+      <p id="binError" role="alert"></p>
+      <div id="binList"></div>
+    </dialog>
+    <dialog id="editor" aria-labelledby="heading">
+      <form id="form">
+        <div class="row dialog-head">
+          <h2 id="heading"></h2>
+          <button
+            class="push quiet"
+            type="button"
+            id="closeEditor"
+            aria-label="关闭"
+          >
+            <svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></svg>
+          </button>
+        </div>
+        <div class="fields">
+          <div class="identity">
+            <div>
+              <label for="name">标题</label
+              ><input
+                id="name"
+                required
+                maxlength="200"
+                autofocus
+                placeholder="输入标题"
+              />
+            </div>
+            <div>
+              <label for="rank">优先级</label
+              ><select id="rank">
+                <option value="3">高</option>
+                <option value="2" selected>中</option>
+                <option value="1">低</option>
+              </select>
+            </div>
+          </div>
+          <div class="row note-head">
+            <label for="note">详情</label>
+            <button id="openNote" type="button" class="quiet push" hidden>
+              用默认应用打开 .md ↗
+            </button>
+          </div>
+          <textarea
+            id="note"
+            rows="5"
+            placeholder="记录进展、下一步或要检查的地方"
+          ></textarea>
+          <div id="history"></div>
+          <div class="row links">
+            <span id="linkLabel"></span
+            ><button class="quiet push" type="button" id="addRef">
+              ＋ 添加关联
+            </button>
+          </div>
+          <div id="refs"></div>
+          <div id="formError" role="alert"></div>
+          <p class="meta" id="dates"></p>
+        </div>
+        <div class="row actions">
+          <button class="danger plain" type="button" id="remove">
+            <svg viewBox="0 0 24 24">
+              <path d="M3 6h18M9 6V3h6v3M6 6l1 14h10l1-14m-8 4v6m4-6v6" /></svg
+            >删除</button
+          ><button class="push primary">保存</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toast" hidden role="status"></div>
+    <script src="board.js"></script>
+  </body>
+</html>

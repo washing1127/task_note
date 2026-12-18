@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "task-note": {
+      "command": "/usr/local/bin/node",
+      "args": [
+        "/Users/washing/Documents/projects/task_note/mcp.mjs"
+      ]
+    }
+  }
+}

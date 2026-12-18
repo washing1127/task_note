@@ -1,0 +1,1055 @@
+const $ = (id) => document.getElementById(id),
+  key = "task-note.v1",
+  medium = 2,
+  labels = { 1: "低", 2: "中", 3: "高" };
+let data = [],
+  trash = [],
+  archived = false,
+  timer,
+  writable = true;
+const native = window.webkit?.messageHandlers?.board;
+let revision = -1,
+  busy = false,
+  reading = false;
+function normalize(rows) {
+  const ids = new Set();
+  if (!Array.isArray(rows)) throw Error("文件不是项目清单");
+  for (const p of rows) {
+    if (!Array.isArray(p.tasks)) throw Error("项目缺少任务列表");
+    for (const x of [p, ...p.tasks]) {
+      if (!x.rank) x.rank = medium;
+      if (
+        typeof x.id !== "string" ||
+        !/^[a-zA-Z0-9-]+$/.test(x.id) ||
+        ids.has(x.id) ||
+        typeof x.title !== "string" ||
+        !x.title.trim() ||
+        ![1, 2, 3].includes(x.rank) ||
+        !Number.isFinite(x.created) ||
+        (x.done != null && !Number.isFinite(x.done)) ||
+        typeof x.note !== "string"
+      )
+        throw Error("备份条目无效");
+      ids.add(x.id);
+      x.refs ??= x.url ? [{ name: x.url }] : [];
+      x.progress ??= [];
+      if (
+        !Array.isArray(x.refs) ||
+        !Array.isArray(x.progress) ||
+        x.refs.some((r) => !r || typeof r !== "object") ||
+        x.progress.some(
+          (r) => !r || typeof r.text !== "string" || !Number.isFinite(r.at),
+        )
+      )
+        throw Error("关联或进度格式无效");
+    }
+  }
+  return rows;
+}
+if (!native)
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "[]");
+    data = normalize(Array.isArray(saved) ? saved : saved.data);
+    trash = saved.trash || [];
+  } catch {
+    writable = false;
+  }
+const esc = (s) =>
+  String(s)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+const date = (t) => new Date(t).toLocaleString("zh-CN", { hour12: false });
+const make = (title, rank = medium, tasks) => ({
+  id: crypto.randomUUID(),
+  title,
+  rank,
+  created: Date.now(),
+  done: null,
+  note: "",
+  refs: [],
+  progress: [],
+  tasks,
+});
+function notify(msg, undo) {
+  clearTimeout(timer);
+  const el = $("toast");
+  el.hidden = false;
+  el.textContent = msg;
+  if (undo) {
+    let b = document.createElement("button");
+    b.className = "plain";
+    b.textContent = "撤销";
+    b.onclick = () => {
+      el.hidden = true;
+      undo();
+    };
+    el.append(b);
+  }
+  timer = setTimeout(() => (el.hidden = true), 7000);
+}
+async function refresh() {
+  if (!native || busy || reading || $("editor").open) return;
+  reading = true;
+  const expected = revision;
+  try {
+    const result = await native.postMessage({ op: "read", revision });
+    if (result.warning) $("warn").textContent = result.warning;
+    else if ($("warn").textContent.startsWith("Markdown 同步失败"))
+      $("warn").textContent = "";
+    if (
+      busy ||
+      $("editor").open ||
+      revision !== expected ||
+      result.body === undefined
+    )
+      return;
+    data = normalize(JSON.parse(result.body));
+    trash = JSON.parse(result.trash);
+    revision = result.revision;
+    $("create").disabled = $("backup").disabled = $("restore").disabled = false;
+    $("toast").hidden = true;
+    $("warn").textContent = result.warning || "";
+    render();
+  } catch (e) {
+    $("warn").textContent = "读取失败 " + e.message;
+  } finally {
+    reading = false;
+    if (revision !== expected) purgeExpired();
+  }
+}
+const peak = (p) =>
+  Math.max(-1, ...p.tasks.filter((t) => !t.done).map((t) => t.rank));
+const order = (a, b) => b.rank - a.rank || a.created - b.created;
+const projects = (a, b) =>
+  b.rank - a.rank || peak(b) - peak(a) || a.created - b.created;
+const check = (x) =>
+  '<input type="checkbox" aria-label="完成 ' +
+  esc(x.title) +
+  '" data-check="' +
+  x.id +
+  '" ' +
+  (x.done ? "checked" : "") +
+  ">";
+const title = (x) =>
+  '<button class="plain name" title="优先级 · ' +
+  labels[x.rank] +
+  '" data-edit="' +
+  x.id +
+  '">' +
+  esc(x.title) +
+  "</button>";
+const lanes = new Map();
+const rowMarkup = new WeakMap();
+let popup;
+function dismiss() {
+  if (!popup) return;
+  popup.anchor.setAttribute("aria-expanded", "false");
+  popup.panel.remove();
+  popup = null;
+}
+function showList(anchor, items, completed) {
+  const repeat = popup?.anchor === anchor;
+  dismiss();
+  if (repeat) return;
+  const panel = document.createElement("div");
+  panel.className = "task-list" + (completed ? " done" : "");
+  panel.tabIndex = -1;
+  panel.setAttribute("role", "region");
+  const label = completed ? "已完成" : "更多待办";
+  panel.setAttribute("aria-label", label);
+  panel.innerHTML =
+    "<small>" +
+    label +
+    " · " +
+    items.length +
+    "</small>" +
+    items
+      .map(
+        (t) =>
+          '<div class="row">' +
+          check(t) +
+          '<button class="plain" data-edit="' +
+          t.id +
+          '">' +
+          esc(t.title) +
+          "</button></div>",
+      )
+      .join("") +
+    (items.length ? "" : "<p>暂无已完成任务</p>");
+  $("board").append(panel);
+  popup = { panel, anchor };
+  anchor.setAttribute("aria-expanded", "true");
+  const r = anchor.getBoundingClientRect();
+  panel.style.left =
+    Math.max(8, Math.min(r.left, innerWidth - panel.offsetWidth - 16)) + "px";
+  const below = innerHeight - r.bottom - 16;
+  const above = r.top - 16;
+  const up = below < panel.offsetHeight && above > below;
+  panel.style.maxHeight = Math.max(90, up ? above : below) + "px";
+  panel.style.top = (up ? r.top - panel.offsetHeight - 6 : r.bottom + 6) + "px";
+  panel.focus({ preventScroll: true });
+}
+for (const event of ["pointerdown", "focusin"])
+  document.addEventListener(event, (e) => {
+    if (
+      popup &&
+      !popup.panel.contains(e.target) &&
+      !popup.anchor.contains(e.target)
+    )
+      dismiss();
+  });
+window.addEventListener("blur", dismiss);
+window.addEventListener("scroll", dismiss);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && popup) {
+    const { anchor } = popup;
+    dismiss();
+    anchor.focus();
+  }
+});
+const minCard = 84,
+  maxCard = 200;
+const clampCard = (n) => Math.max(minCard, Math.min(maxCard, Math.round(n)));
+const sizeKey = "task-note.card-size";
+function storeSize(size) {
+  try {
+    if (size) localStorage.setItem(sizeKey, String(size));
+    else localStorage.removeItem(sizeKey);
+  } catch {
+    notify("无法记住项目栏高度");
+  }
+}
+function resizeBoard(size) {
+  const board = $("board");
+  if (size) board.style.setProperty("--card-size", size + "px");
+  else board.style.removeProperty("--card-size");
+  board.classList.toggle("compact", !!size && size < 108);
+  fitLanes();
+}
+try {
+  const saved = Number(localStorage.getItem(sizeKey));
+  if (saved) resizeBoard(clampCard(saved));
+} catch {}
+function fitLanes() {
+  dismiss();
+  const rows = $("board").querySelectorAll(".lane");
+  if (!rows.length) return;
+  const lane = rows[0];
+  const gap = parseFloat(getComputedStyle(lane).columnGap);
+  const space =
+    lane.getBoundingClientRect().width -
+    lane.querySelector(".box").offsetWidth -
+    lane.querySelector(".add").offsetWidth -
+    gap;
+  const moreWidth = parseFloat(
+    getComputedStyle(lane.querySelector(".more")).width,
+  );
+  const size = lane.querySelector(".box").offsetHeight;
+  const unit = size + gap;
+  rows.forEach((row) => {
+    const button = row.querySelector(".more");
+    const cards = row.querySelectorAll(".card");
+    const count =
+      cards.length * unit <= space
+        ? cards.length
+        : Math.max(0, Math.floor((space - moreWidth - gap) / unit));
+    cards.forEach((node, j) => {
+      if (node.hidden !== j >= count) node.hidden = j >= count;
+    });
+    button.hidden = count === cards.length;
+    if (!button.hidden)
+      button.textContent = "另 " + (cards.length - count) + " 项";
+    lanes.get(button.dataset.more).count = count;
+    row.nextElementSibling.setAttribute("aria-valuenow", size);
+  });
+}
+
+function bindResize(section) {
+  const handle = section.querySelector(".resize-line");
+  let drag, frame;
+  function reset() {
+    resizeBoard(null);
+    storeSize(null);
+  }
+  handle.ondblclick = reset;
+  handle.onkeydown = (e) => {
+    if (e.key === "Enter") return reset();
+    if (!["ArrowUp", "ArrowDown"].includes(e.key)) return;
+    e.preventDefault();
+    const size = clampCard(
+      +handle.getAttribute("aria-valuenow") + (e.key === "ArrowUp" ? -4 : 4),
+    );
+    resizeBoard(size);
+    storeSize(size);
+  };
+  handle.onpointerdown = (e) => {
+    if (e.button !== 0 || drag) return;
+    e.preventDefault();
+    window.getSelection()?.removeAllRanges();
+    handle.setPointerCapture(e.pointerId);
+    drag = {
+      id: e.pointerId,
+      y: e.pageY,
+      // Every row above this line grows by the same amount.
+      rowsAbove:
+        [...$("board").querySelectorAll("section")].indexOf(section) + 1,
+      start: section.querySelector(".box").offsetHeight,
+    };
+    handle.classList.add("dragging");
+  };
+  handle.onpointermove = (e) => {
+    if (drag?.id !== e.pointerId) return;
+    drag.size = clampCard(drag.start + (e.pageY - drag.y) / drag.rowsAbove);
+    if (!frame)
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        resizeBoard(drag.size);
+      });
+  };
+  handle.onpointerup =
+    handle.onlostpointercapture =
+    handle.onpointercancel =
+      (e) => {
+        if (drag?.id !== e.pointerId) return;
+        cancelAnimationFrame(frame);
+        frame = 0;
+        handle.classList.remove("dragging");
+        if (drag.size && section.isConnected) {
+          resizeBoard(drag.size);
+          storeSize(drag.size);
+        }
+        drag = null;
+      };
+}
+let resizeFrame;
+window.addEventListener("resize", () => {
+  if (resizeFrame) return;
+  resizeFrame = requestAnimationFrame(() => {
+    resizeFrame = 0;
+    fitLanes();
+  });
+});
+document.addEventListener("keydown", (e) => {
+  if (
+    (e.metaKey || e.ctrlKey) &&
+    e.key.toLowerCase() === "f" &&
+    !$("settings").open &&
+    !$("editor").open
+  ) {
+    e.preventDefault();
+    $("search").focus();
+    $("search").select();
+  }
+});
+function render() {
+  renderBin();
+  dismiss();
+  lanes.clear();
+  const q = $("search").value.trim().toLowerCase(),
+    match = (x) => x.title.toLowerCase().includes(q);
+  const active = data.filter((p) => !p.done),
+    past = data.filter((p) => p.done).sort((a, b) => b.done - a.done);
+  $("info").textContent =
+    active.length +
+    " 个项目  ·  " +
+    active.flatMap((p) => p.tasks).filter((t) => !t.done).length +
+    " 个待办";
+  function lane(p) {
+    const list = p.tasks.filter((t) => match(p) || match(t)),
+      todo = list.filter((t) => !t.done).sort(order),
+      done = list.filter((t) => t.done).sort((a, b) => b.done - a.done);
+    lanes.set(p.id, { todo, done });
+    return `<section><div class="row">${check(p)}${title(p)}</div>
+ <div class="lane"><button class="box" data-box="${p.id}" title="已完成任务" aria-label="已完成 ${done.length} 项" aria-expanded="false"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8M10 12h4"/></svg>${done.length}</button>
+ ${todo.map((t) => `<div class="card" data-edit="${t.id}" title="${esc(t.title)} · 优先级${labels[t.rank]}">${check(t)}<button class="title" aria-label="${esc(t.title)}，优先级${labels[t.rank]}">${esc(t.title)}</button></div>`).join("")}
+ <button class="more" data-more="${p.id}" aria-expanded="false" hidden>更多</button>
+ <button class="add" aria-label="添加任务" data-add="${p.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>
+ <div class="resize-line" role="separator" tabindex="0" aria-label="调整所有项目栏高度" aria-valuemin="${minCard}" aria-valuemax="${maxCard}" title="拖动调整所有项目栏高度，双击恢复默认"></div></section>`;
+  }
+  const visible = (p) => match(p) || p.tasks.some(match);
+  const rows = active.filter(visible).sort(projects).map(lane);
+  if (!q && !active.length) {
+    rows.push(
+      '<div class="empty"><span class="brand"><img src="mark.svg" alt="" width="54" height="54"></span><h2>创建新项目</h2><p class="meta">每个项目一行，任务按优先级从左到右排列。</p><button class="primary" data-new>＋ 新建项目</button></div>',
+    );
+  }
+  const old = past.filter(visible);
+  if (old.length) {
+    rows.push(
+      '<button class="quiet" data-past>已完成项目 · ' +
+        old.length +
+        (archived || q ? " ▴" : " ▾") +
+        "</button>",
+    );
+    if (archived || q) rows.push(...old.map(lane));
+  }
+  if (!rows.length) rows.push('<div class="empty">没有匹配的标题</div>');
+  // Keep unchanged rows in place, including their controls and keyboard focus.
+  const board = $("board");
+  const existing = new Map(
+    Array.from(board.children, (node) => [rowMarkup.get(node), node]),
+  );
+  rows.forEach((markup, index) => {
+    let node = existing.get(markup);
+    if (!node) {
+      const template = document.createElement("template");
+      template.innerHTML = markup;
+      node = template.content.firstElementChild;
+      if (node.matches("section")) bindResize(node);
+      rowMarkup.set(node, markup);
+    }
+    if (board.children[index] !== node)
+      board.insertBefore(node, board.children[index] || null);
+  });
+  while (board.children.length > rows.length) board.lastElementChild.remove();
+  fitLanes();
+}
+function locate(id) {
+  const row = $("board")
+    .querySelector('[data-edit="' + id + '"]')
+    ?.closest("section");
+  if (row) {
+    $("board").querySelector(".locate")?.classList.remove("locate");
+    row.classList.add("locate");
+    row.scrollIntoView?.({ block: "nearest" });
+  }
+}
+async function commit(msg, fn, allowUndo = true) {
+  if (busy) return false;
+  const before = JSON.stringify(data);
+  const previousTrash = trash;
+  busy = true;
+  try {
+    fn();
+    if (!writable) throw Error("无法写入，请先导出备份");
+    const body = JSON.stringify(data);
+    let warning;
+    if (native) {
+      const result = await native.postMessage({
+        op: "write",
+        revision,
+        body,
+        trash: JSON.stringify(trash),
+      });
+      warning = result.warning;
+      revision++;
+    } else localStorage.setItem(key, JSON.stringify({ data, trash }));
+    $("warn").textContent = warning || "";
+    if (msg)
+      notify(
+        msg,
+        allowUndo
+          ? () =>
+              commit(
+                "已撤销",
+                () => {
+                  data = JSON.parse(before);
+                  trash = previousTrash.filter(retained);
+                },
+                false,
+              )
+          : null,
+      );
+    return true;
+  } catch (e) {
+    data = JSON.parse(before);
+    trash = previousTrash;
+    // Roll back the native checkbox toggle even if the row markup is unchanged.
+    $("board")
+      .querySelectorAll("[data-check]")
+      .forEach((input) => (input.checked = input.defaultChecked));
+    $("warn").textContent = $("formError").textContent = "未保存。" + e.message;
+    if ($("editor").open) {
+      $("form").querySelector(".primary").disabled = true;
+      $("remove").disabled = true;
+      $("openNote").disabled = true;
+    }
+    return false;
+  } finally {
+    busy = false;
+    render();
+  }
+}
+function addRef(parent, r = {}) {
+  const task = !!parent;
+  const row = document.createElement("div");
+  const fields = {
+    agent: "工具",
+    project: "项目",
+    ...(task ? { name: "对话" } : { name: "备注" }),
+    id: "ID（可选）",
+  };
+  for (const [field, label] of Object.entries(fields)) {
+    const input = document.createElement("input");
+    input.placeholder = label;
+    input.setAttribute("aria-label", label);
+    input.dataset.field = field;
+    input.value = r[field] || "";
+    row.append(input);
+  }
+  const choices = (parent?.refs || []).filter((x) => x.agent || x.project);
+  if (choices.length) {
+    const picker = document.createElement("select");
+    picker.setAttribute("aria-label", "关联工具和项目");
+    const [agent, project] = row.querySelectorAll("input");
+    picker.add(new Option("选择关联项目", ""));
+    choices.forEach((x, i) =>
+      picker.add(
+        new Option(
+          [x.agent, x.project, x.name].filter(Boolean).join(" / "),
+          String(i),
+        ),
+      ),
+    );
+    picker.add(new Option("手动填写", "custom"));
+    const match = choices.findIndex(
+      (x) =>
+        (x.agent || "") === agent.value && (x.project || "") === project.value,
+    );
+    picker.value =
+      match >= 0
+        ? String(match)
+        : agent.value || project.value
+          ? "custom"
+          : choices.length === 1
+            ? "0"
+            : "";
+    const sync = () => {
+      const custom = picker.value === "custom";
+      agent.hidden = project.hidden = !custom;
+      if (!custom) {
+        const selected = choices[picker.value];
+        agent.value = selected?.agent || "";
+        project.value = selected?.project || "";
+      }
+    };
+    picker.onchange = sync;
+    row.prepend(picker);
+    sync();
+  }
+  const del = document.createElement("button");
+  del.type = "button";
+  del.textContent = "×";
+  del.setAttribute("aria-label", "移除关联");
+  del.onclick = () => row.remove();
+  row.append(del);
+  $("refs").append(row);
+}
+function refs() {
+  return Array.from($("refs").children, (row) =>
+    Object.fromEntries(
+      Array.from(row.querySelectorAll("input"), (i) => [
+        i.dataset.field,
+        i.value.trim(),
+      ]),
+    ),
+  ).filter((r) => Object.values(r).some(Boolean));
+}
+function draft() {
+  return JSON.stringify([
+    $("name").value,
+    $("rank").value,
+    $("note").value,
+    refs(),
+  ]);
+}
+let initialDraft;
+function dismissDialog(dialog) {
+  if (
+    dialog === $("editor") &&
+    (busy ||
+      (draft() !== initialDraft &&
+        !confirm("还有未保存的修改。放弃修改并关闭吗？")))
+  )
+    return;
+  dialog.close();
+}
+for (const dialog of document.querySelectorAll("dialog")) {
+  const outside = (e) => {
+    const rect = dialog.getBoundingClientRect();
+    return (
+      e.target === dialog &&
+      (e.clientX < rect.left ||
+        e.clientX >= rect.right ||
+        e.clientY < rect.top ||
+        e.clientY >= rect.bottom)
+    );
+  };
+  let fromBackdrop = false;
+  dialog.addEventListener("pointerdown", (e) => {
+    fromBackdrop = e.button === 0 && outside(e);
+  });
+  dialog.addEventListener("click", (e) => {
+    if (fromBackdrop && outside(e)) dismissDialog(dialog);
+    fromBackdrop = false;
+  });
+  dialog.addEventListener("cancel", (e) => {
+    e.preventDefault();
+    dismissDialog(dialog);
+  });
+}
+async function openMarkdown(id) {
+  try {
+    await native.postMessage({ op: "openNote", id });
+  } catch (e) {
+    $("warn").textContent = e.message;
+  }
+}
+function edit(x, parent) {
+  const task = !!parent,
+    d = $("editor");
+  $("heading").textContent = (x ? "编辑" : "新建") + (task ? "任务" : "项目");
+  if (task) {
+    const context = document.createElement("span");
+    context.textContent = parent.title;
+    context.title = parent.title;
+    $("heading").append(context);
+  }
+  $("name").value = x?.title || "";
+  $("rank").value = x?.rank ?? medium;
+  $("note").value = x?.note || "";
+  $("formError").textContent = "";
+  $("form").querySelector(".primary").disabled = false;
+  $("remove").disabled = false;
+  $("linkLabel").textContent = task ? "关联对话（可选）" : "关联项目（可选）";
+  $("refs").replaceChildren();
+  (x?.refs || []).forEach((r) => addRef(parent, r));
+  $("addRef").onclick = () => addRef(parent);
+  $("history").innerHTML = (x?.progress || [])
+    .slice()
+    .reverse()
+    .map(
+      (r) =>
+        "<article><small>" +
+        esc(date(r.at)) +
+        " · " +
+        esc(r.source || "Agent") +
+        "</small>" +
+        esc(r.text) +
+        "</article>",
+    )
+    .join("");
+  if (x?.progress?.length)
+    $("history").insertAdjacentHTML("afterbegin", "<strong>进度记录</strong>");
+  $("dates").textContent = x
+    ? "创建 " +
+      date(x.created) +
+      "　更新 " +
+      date(x.updated || x.created) +
+      (x.done ? "　完成 " + date(x.done) : "")
+    : "";
+  $("remove").hidden = !x;
+  const list = task ? parent.tasks : data;
+  $("remove").onclick = async () => {
+    if (
+      confirm(
+        "删除「" +
+          x.title +
+          "」" +
+          (x.tasks?.length ? "和其中的 " + x.tasks.length + " 个任务" : "") +
+          "？可在设置的回收站中恢复，保留 10 天。",
+      )
+    ) {
+      const ok = await commit("已移到回收站，保留 10 天", () => {
+        trash = [
+          {
+            item: x,
+            deleted: Date.now(),
+            parent: task ? { id: parent.id, title: parent.title } : null,
+          },
+          ...trash,
+        ];
+        list.splice(list.indexOf(x), 1);
+      });
+      if (ok) d.close();
+    }
+  };
+  initialDraft = draft();
+  const md = $("openNote");
+  md.hidden = !native;
+  md.disabled = false;
+  function updateButton() {
+    md.textContent =
+      x && draft() === initialDraft
+        ? "用默认应用打开 .md ↗"
+        : "保存并打开 .md ↗";
+  }
+  updateButton();
+  $("form").oninput = updateButton;
+  $("refs").onclick = () => queueMicrotask(updateButton);
+  md.onclick = () => {
+    if (busy) return;
+    if (x && draft() === initialDraft) {
+      d.close();
+      openMarkdown(x.id);
+    } else if ($("form").reportValidity()) save(true);
+  };
+  $("form").onsubmit = (e) => {
+    e.preventDefault();
+    save(false);
+  };
+  async function save(openAfter) {
+    const name = $("name").value.trim();
+    if (!name) {
+      $("name").focus();
+      return;
+    }
+    $("search").value = "";
+    const ok = await commit(
+      x ? "修改已保存" : task ? "已添加任务" : "已添加项目",
+      () => {
+        const item = x || make(name, medium, task ? undefined : []);
+        Object.assign(item, {
+          title: name,
+          rank: +$("rank").value,
+          note: $("note").value,
+          refs: refs(),
+          updated: Date.now(),
+        });
+        if (!x) {
+          list.push(item);
+          if (parent) {
+            parent.done = null;
+            parent.updated = item.updated;
+          }
+        }
+      },
+    );
+    if (!ok) return;
+    d.close();
+    const saved = x || list.at(-1);
+    locate((parent || saved).id);
+    if (openAfter) await openMarkdown(saved.id);
+  }
+  d.showModal();
+  $("name").focus();
+}
+$("board").onclick = async (e) => {
+  const b = e.target.closest(
+    "[data-check],[data-edit],[data-add],[data-box],[data-more],[data-past],[data-new]",
+  );
+  if (!b) return;
+  if (busy) {
+    e.preventDefault();
+    return;
+  }
+  const a = b.dataset;
+  if ("new" in a) return edit();
+  if ("past" in a) {
+    archived = !archived;
+    return render();
+  }
+  if (a.box || a.more) {
+    const { todo, done, count } = lanes.get(a.box || a.more);
+    return showList(b, a.box ? done : todo.slice(count), !!a.box);
+  }
+  dismiss();
+  const id = a.check || a.edit || a.add,
+    p = data.find((p) => p.id === id || p.tasks.some((t) => t.id === id)),
+    t = p.tasks.find((t) => t.id === id),
+    x = t || p;
+  if (a.add) return edit(null, p);
+  if (a.edit) return edit(x, t ? p : null);
+  if (!t && !p.done && p.tasks.some((t) => !t.done)) {
+    b.checked = false;
+    return notify("还有未完成的任务，请先处理后再完成项目。");
+  }
+  await commit(
+    "「" + x.title.slice(0, 22) + "」" + (x.done ? "已恢复" : "已完成"),
+    () => {
+      x.updated = Date.now();
+      x.done = x.done ? null : x.updated;
+      if (t && !t.done && p.done) {
+        p.done = null;
+        p.updated = x.updated;
+      }
+    },
+  );
+  if (!p.done) locate(p.id);
+};
+const retention = 10 * 24 * 60 * 60 * 1000;
+function retained(entry) {
+  return Date.now() < entry.deleted + retention;
+}
+function purgeExpired() {
+  if (busy || reading || $("editor").open || !writable) return;
+  if (trash.some((entry) => !retained(entry)))
+    commit(
+      null,
+      () => {
+        trash = trash.filter(retained);
+      },
+      false,
+    );
+}
+function renderBin() {
+  const entries = trash.filter(retained);
+  $("binCount").textContent = entries.length;
+  if (!$("bin").open) return;
+  $("binList").replaceChildren();
+  if (!entries.length) $("binList").textContent = "回收站是空的";
+  for (const entry of entries) {
+    const { item, parent, deleted } = entry;
+    const row = document.createElement("div");
+    row.className = "row";
+    const info = document.createElement("div");
+    const name = document.createElement("strong");
+    name.textContent = item.title;
+    const detail = document.createElement("small");
+    detail.textContent = parent
+      ? "任务 · " + parent.title
+      : "项目 · " + item.tasks.length + " 个任务";
+    const time = document.createElement("small");
+    time.textContent = "到期时间 " + date(deleted + retention);
+    time.title = "删除时间 " + date(deleted);
+    info.append(name, detail, time);
+    const button = document.createElement("button");
+    button.textContent = "恢复";
+    button.setAttribute("aria-label", "恢复「" + item.title + "」");
+    button.onclick = () => recover(entry);
+    row.append(info, button);
+    $("binList").append(row);
+  }
+}
+async function recover(entry) {
+  if (busy || !trash.includes(entry)) return;
+  $("binError").textContent = "";
+  if (!retained(entry)) {
+    renderBin();
+    return;
+  }
+  const { parent, item } = entry;
+  let project = parent && data.find((p) => p.id === parent.id);
+  if (
+    parent &&
+    !project &&
+    trash.some((e) => !e.parent && e.item.id === parent.id && retained(e))
+  ) {
+    $("binError").textContent =
+      "请先恢复项目「" + parent.title + "」，再恢复这个任务。";
+    return;
+  }
+  // A backup may have brought back some of these IDs. Preserve both copies.
+  const ids = new Set(data.flatMap((p) => [p.id, ...p.tasks.map((t) => t.id)]));
+  const copy = structuredClone(item);
+  let conflict = false;
+  for (const x of [copy, ...(parent ? [] : copy.tasks)]) {
+    if (ids.has(x.id)) {
+      x.id = crypto.randomUUID();
+      conflict = true;
+    }
+  }
+  if (
+    conflict &&
+    !confirm("清单中已有相同标识的内容。要恢复为副本，保留两份吗？")
+  )
+    return;
+  if (
+    parent &&
+    !project &&
+    !confirm("原项目已不存在。新建「" + parent.title + "」来恢复任务吗？")
+  )
+    return;
+  const ok = await commit("已恢复「" + item.title + "」", () => {
+    if (parent) {
+      if (!project) {
+        project = make(parent.title, medium, []);
+        if (!ids.has(parent.id)) project.id = parent.id;
+        data.push(project);
+      }
+      project.tasks.push(copy);
+      if (!copy.done) project.done = null;
+    } else {
+      project = copy;
+      data.push(copy);
+    }
+    trash = trash.filter((e) => e !== entry);
+  });
+  if (!ok) {
+    $("binError").textContent = $("warn").textContent;
+    return;
+  }
+  $("bin").close();
+  $("settings").close();
+  $("search").value = "";
+  if (project.done) archived = true;
+  render();
+  locate(project.id);
+}
+$("openBin").onclick = () => {
+  $("binError").textContent = "";
+  $("bin").showModal();
+  renderBin();
+};
+$("closeBin").onclick = () => $("bin").close();
+setInterval(() => {
+  purgeExpired();
+  if ($("bin").open) renderBin();
+}, 60000);
+
+const custom = new CSSStyleSheet();
+document.adoptedStyleSheets = [custom];
+let appearance = { theme: "", blur: 0, transparency: 0 };
+let appliedCSS = "",
+  scan = 0;
+function paintEffects() {
+  const { blur, transparency } = appearance;
+  for (const key of ["blur", "transparency"]) {
+    $(key).value = appearance[key];
+    $(key).style.setProperty("--level", appearance[key] + "%");
+    $(key + "Value").value = appearance[key] + "%";
+  }
+  // Keep a little tint for readability even at maximum transparency.
+  const style = document.documentElement.style;
+  style.setProperty(
+    "--page-alpha",
+    (100 - transparency * 0.88) * (1 - blur * 0.004) + "%",
+  );
+  style.setProperty(
+    "--panel-alpha",
+    100 - transparency * 0.55 - blur * 0.22 + "%",
+  );
+  style.setProperty(
+    "--card-alpha",
+    100 - transparency * 0.35 - blur * 0.15 + "%",
+  );
+  document.body.classList.toggle("effects", !!(blur || transparency));
+}
+function settingsError(e) {
+  $("themeError").textContent = e.message;
+}
+async function saveAppearance() {
+  if (!native) return;
+  try {
+    await native.postMessage({ op: "appearance", ...appearance });
+  } catch (e) {
+    settingsError(e);
+  }
+}
+async function loadThemes(initial = false) {
+  if (!native) return;
+  const id = ++scan;
+  try {
+    const { names, css, saved } = await native.postMessage({
+      op: "themes",
+      theme: initial ? null : appearance.theme,
+    });
+    if (id !== scan) return;
+    if (initial) {
+      appearance = saved;
+      paintEffects();
+    }
+    const select = $("theme");
+    select.replaceChildren(
+      new Option("默认", ""),
+      ...names.map((n) => new Option(n, n)),
+    );
+    if (appearance.theme && !names.includes(appearance.theme)) {
+      appearance.theme = "";
+      saveAppearance();
+    }
+    select.value = appearance.theme;
+    $("themeError").textContent =
+      css === null ? "无法读取主题，请检查 theme.css。" : "";
+    if ((css || "") !== appliedCSS) {
+      document.body.classList.add("changing-theme");
+      custom.replaceSync(css || "");
+      appliedCSS = css || "";
+      fitLanes();
+      void document.body.offsetWidth;
+      document.body.classList.remove("changing-theme");
+    }
+  } catch (e) {
+    settingsError(e);
+  }
+}
+$("settingsButton").onclick = () => {
+  renderBin();
+  $("settings").showModal();
+  loadThemes();
+};
+$("closeSettings").onclick = () => $("settings").close();
+$("folder").onclick = () =>
+  native.postMessage({ op: "folder" }).catch(settingsError);
+$("theme").onchange = async () => {
+  appearance.theme = $("theme").value;
+  await loadThemes();
+  saveAppearance();
+};
+let effectFrame;
+for (const key of ["blur", "transparency"]) {
+  $(key).oninput = () => {
+    appearance[key] = $(key).valueAsNumber;
+    paintEffects();
+    if (!effectFrame)
+      effectFrame = requestAnimationFrame(() => {
+        effectFrame = 0;
+        saveAppearance();
+      });
+  };
+  $(key).onchange = saveAppearance;
+}
+if (native) {
+  $("settingsButton").disabled = true;
+  loadThemes(true).finally(() => {
+    $("settingsButton").disabled = false;
+    window.addEventListener("focus", () => loadThemes());
+  });
+} else {
+  $("folder").hidden = $("themeHint").hidden = true;
+}
+$("create").onclick = () => edit();
+$("closeEditor").onclick = () => dismissDialog($("editor"));
+$("search").oninput = render;
+$("restore").onclick = () => $("file").click();
+$("file").onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  $("settings").close();
+  try {
+    const imported = normalize(JSON.parse(await file.text()));
+    if (data.length && !confirm("用备份替换当前清单？请先导出需要保留的数据。"))
+      return;
+    await commit("已导入备份", () => {
+      data = imported;
+    });
+  } catch (e) {
+    notify("导入失败 " + e.message);
+  }
+};
+$("backup").onclick = async () => {
+  $("settings").close();
+  if (native) {
+    try {
+      await native.postMessage({
+        op: "export",
+        body: JSON.stringify(data, null, 2),
+      });
+    } catch (e) {
+      notify(e.message);
+    }
+    return;
+  }
+
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(
+    new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+  );
+  a.download = "task-note-" + Date.now() + ".json";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+if (!writable)
+  $("warn").textContent = "无法读取本地数据，当前修改只能临时保留。";
+if (native) {
+  $("create").disabled = true;
+  $("backup").disabled = true;
+  $("restore").disabled = true;
+  refresh();
+  setInterval(refresh, 1600);
+  $("editor").onclose = refresh;
+  window.addEventListener("focus", refresh);
+} else render();
