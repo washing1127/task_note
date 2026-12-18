@@ -7,8 +7,14 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "bash build.sh",
-    "test": "node --test test.mjs",
+    "start": "node scripts/run.mjs start",
+    "build": "node scripts/run.mjs build",
+    "start:macos": "node scripts/run.mjs start macos",
+    "build:macos": "node scripts/run.mjs build macos",
+    "start:web": "node scripts/run.mjs start web",
+    "build:web": "node scripts/run.mjs build web",
+    "build:glass": "bash examples/glass/build.sh",
+    "test": "node --test",
     "mcp": "node mcp.mjs"
   },
   "dependencies": {

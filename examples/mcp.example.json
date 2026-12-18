@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "task-note": {
+      "command": "node",
+      "args": ["/absolute/path/to/task_note/mcp.mjs"]
+    }
+  }
+}
