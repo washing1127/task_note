@@ -686,6 +686,7 @@ function render() {
     " 个项目  ·  " +
     active.flatMap((p) => p.tasks).filter((t) => !t.done).length +
     " 个待办";
+  const addTask = (p) => `<button class="add" aria-label="添加任务" data-add="${p.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>`;
   function lane(p) {
     const list = p.tasks.filter((t) => match(p) || match(t)),
       todo = list.filter((t) => !t.done).sort(order),
@@ -695,7 +696,7 @@ function render() {
  <div class="lane"><button class="box" data-box="${p.id}" title="已完成任务" aria-label="已完成 ${done.length} 项" aria-expanded="false"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8M10 12h4"/></svg>${done.length}</button>
  ${todo.map((t) => `<div class="card" data-edit="${t.id}" title="${esc(t.title)} · 优先级${labels[t.rank]}">${check(t)}<button class="title" aria-label="${esc(t.title)}，优先级${labels[t.rank]}">${esc(t.title)}</button></div>`).join("")}
  <button class="more" data-more="${p.id}" aria-expanded="false" hidden>更多</button>
- <button class="add" aria-label="添加任务" data-add="${p.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button></div>
+ ${addTask(p)}</div>
  <div class="resize-line" role="separator" tabindex="0" aria-label="调整所有项目栏高度" aria-valuemin="${minCard}" aria-valuemax="${maxCard}" title="拖动调整所有项目栏高度，双击恢复默认"></div></section>`;
   }
   const visible = (p) => match(p) || p.tasks.some(match);
@@ -713,7 +714,12 @@ function render() {
         (archived || q ? " ▴" : " ▾") +
         "</button>",
     );
-    if (archived || q) rows.push(...old.map(lane));
+    if (archived || q) {
+      const chips = old.map((p) =>
+        `<div class="row archived-project">${check(p)}${title(p)}${addTask(p)}</div>`
+      );
+      rows.push(`<div class="archived-projects">${chips.join("")}</div>`);
+    }
   }
   if (!rows.length) rows.push('<div class="empty">没有匹配的标题</div>');
   // Keep unchanged rows in place, including their controls and keyboard focus.
@@ -739,7 +745,7 @@ function render() {
 function locate(id) {
   const row = $("board")
     .querySelector('[data-edit="' + id + '"]')
-    ?.closest("section");
+    ?.closest("section, .archived-project");
   if (row) {
     $("board").querySelector(".locate")?.classList.remove("locate");
     row.classList.add("locate");
@@ -1083,6 +1089,15 @@ function edit(x, parent) {
     .join("");
   if (x?.progress?.length)
     $("history").insertAdjacentHTML("afterbegin", "<strong>进度记录</strong>");
+  const completed = !task && x?.done
+    ? x.tasks.filter(t => t.done).sort((a, b) => b.done - a.done)
+    : [];
+  $("projectHistory").hidden = !completed.length;
+  $("projectHistory").open = true;
+  $("completedCount").textContent = "已完成任务 · " + completed.length;
+  $("completedTasks").innerHTML = completed.map(t =>
+    `<div class="row">${check(t)}<button type="button" class="plain" data-edit="${t.id}">${esc(t.title)}</button></div>`
+  ).join("");
   $("dates").textContent = x
     ? "创建 " +
       date(x.created) +
@@ -1191,7 +1206,7 @@ function edit(x, parent) {
   d.showModal();
   $("name").focus();
 }
-$("board").onclick = async (e) => {
+$("board").onclick = $("completedTasks").onclick = async (e) => {
   const b = e.target.closest(
     "[data-check],[data-edit],[data-add],[data-box],[data-more],[data-past],[data-new]",
   );
@@ -1199,6 +1214,13 @@ $("board").onclick = async (e) => {
   if (busy) {
     e.preventDefault();
     return;
+  }
+  if (e.currentTarget === $("completedTasks")) {
+    dismissDialog($("editor"));
+    if ($("editor").open) {
+      e.preventDefault();
+      return;
+    }
   }
   const a = b.dataset;
   if ("new" in a) return edit();

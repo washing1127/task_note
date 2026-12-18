@@ -456,6 +456,60 @@ input[type="checkbox"]:checked:after {
   padding: 9px 6px;
   margin-bottom: 10px;
 }
+.archived-projects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 3px;
+}
+.archived-project {
+  max-width: 100%;
+  padding: 9px 12px 9px 16px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.archived-project .name {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 550;
+}
+.archived-project .add {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  margin-left: 4px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--accent);
+}
+.archived-project .add:hover {
+  background: var(--hover);
+}
+.archived-project .add svg {
+  width: 18px;
+  height: 18px;
+}
+#projectHistory {
+  margin-top: 14px;
+  font-size: 13px;
+}
+#completedCount {
+  cursor: pointer;
+  font-weight: 550;
+}
+#completedTasks {
+  margin-top: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+#completedTasks .plain {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .task-list {
   position: fixed;
   z-index: 5;
@@ -922,7 +976,8 @@ body.effects {
     transparent
   );
 }
-.effects #board section {
+.effects #board section,
+.effects #board .archived-project {
   background-color: color-mix(
     in srgb,
     var(--surface) var(--panel-alpha),

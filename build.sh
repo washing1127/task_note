@@ -21,3 +21,5 @@ cat > "$contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 codesign --force --sign - "$app"
+# Refresh the bundle timestamp after in-place builds so macOS reloads its icon.
+touch "$app"
