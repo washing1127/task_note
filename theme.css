@@ -1041,13 +1041,13 @@ body.effects {
   border: 1px solid var(--control);
   background: color-mix(in srgb, var(--surface) 76%, transparent);
   border-radius: 12px;
-  height: 36px;
-  overflow-y: auto;
+  height: 54px;
+  overflow: hidden;
 }
 #schedule > div {
   position: relative;
   min-width: 0;
-  min-height: 34px;
+  min-height: 52px;
 }
 #schedule > div:first-child {
   border-right: 1px solid var(--control);
@@ -1145,4 +1145,39 @@ body.effects {
 #addDue {
   color: var(--accent);
   padding-right: 0;
+}
+.due-dot:not(.due-group) {
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.due-dot.moving {
+  z-index: 2;
+  cursor: grabbing;
+  background: var(--ring);
+  pointer-events: auto;
+}
+.due-list .row {
+  padding: 0;
+}
+.due-list .plain {
+  padding-inline: 10px;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.due-list.dragging-time {
+  opacity: 0;
+  cursor: grabbing;
+}
+.due-marker {
+  position: fixed;
+  z-index: 4;
+  pointer-events: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--accent) 5px, var(--ring) 5px);
 }

@@ -146,6 +146,7 @@ const rowMarkup = new WeakMap();
 let popup;
 function dismiss() {
   if (!popup) return;
+  clearTimeout(popup.leave);
   popup.anchor.setAttribute("aria-expanded", "false");
   popup.panel.remove();
   popup = null;
@@ -170,7 +171,7 @@ function showList(anchor, items, completed, heading) {
       .map(
         (t) =>
           '<div class="row">' +
-          check(t) +
+          (heading ? "" : check(t)) +
           '<button class="plain" data-edit="' +
           t.id +
           '">' +
@@ -190,7 +191,8 @@ function showList(anchor, items, completed, heading) {
   const up = below < panel.offsetHeight && above > below;
   panel.style.maxHeight = Math.max(90, up ? above : below) + "px";
   panel.style.top = (up ? r.top - panel.offsetHeight - 6 : r.bottom + 6) + "px";
-  panel.focus({ preventScroll: true });
+  if (!heading) panel.focus({ preventScroll: true });
+  return panel;
 }
 for (const event of ["pointerdown", "focusin"])
   document.addEventListener(event, (e) => {
@@ -390,8 +392,7 @@ function selectedDue() {
     ? new Date(day + "T" + $("dueHour").value + ":00:00").getTime()
     : null;
 }
-function updateDueWarning(current) {
-  const due = selectedDue();
+function dueWarning(current, due) {
   let count = 0;
   if (due != null && !current?.done) {
     for (const project of data) {
@@ -400,11 +401,153 @@ function updateDueWarning(current) {
         if (t.id !== current?.id && !t.done && t.dueAt === due) count++;
     }
   }
-  $("dueWarning").textContent =
-    count >= 2 ? `该时段已有 ${count} 个任务，请合理安排时间。` : "";
+  return count >= 2 ? `该时段已有 ${count} 个任务，请合理安排时间。` : "";
+}
+function updateDueWarning(current) {
+  $("dueWarning").textContent = dueWarning(current, selectedDue());
+}
+function dueLabel(value) {
+  const d = new Date(value);
+  return localDay(d) + " " + pad(d.getHours()) + ":00";
+}
+function pointTip(dot, text) {
+  const tip = $("pointTip");
+  const rect = dot.getBoundingClientRect();
+  tip.textContent = text;
+  tip.hidden = false;
+  tip.style.left =
+    Math.min(innerWidth - tip.offsetWidth - 8,
+      Math.max(8, rect.left + 11 - tip.offsetWidth / 2)) + "px";
+  tip.style.top =
+    (rect.top > tip.offsetHeight + 12
+      ? rect.top - tip.offsetHeight - 5
+      : rect.bottom + 5) + "px";
 }
 const segments = [...$("schedule").children];
+let dueDrag;
+function cancelDueDrag() {
+  if (!dueDrag) return;
+  const { dot, pointer, marker, panel } = dueDrag;
+  dueDrag = null;
+  marker?.remove();
+  panel?.classList.remove("dragging-time");
+  dot.classList.remove("moving");
+  dot.style.removeProperty("transform");
+  $("pointTip").hidden = true;
+  if (dot.hasPointerCapture(pointer)) dot.releasePointerCapture(pointer);
+}
+window.addEventListener("blur", cancelDueDrag);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") cancelDueDrag();
+});
+function bindDueDrag(dot, task, edges, now, panel) {
+  let moved = false;
+  dot.addEventListener("click", (e) => {
+    if (moved && e.detail) e.stopImmediatePropagation();
+  }, true);
+  dot.onpointerdown = (e) => {
+    if (busy || dueDrag || e.button !== 0 || !e.isPrimary) return;
+    moved = false;
+    dot.setPointerCapture(e.pointerId);
+    dueDrag = {
+      dot, panel, pointer: e.pointerId, start: e.clientX, startY: e.clientY,
+      bar: $("schedule").getBoundingClientRect(),
+      center: dot.getBoundingClientRect().left + 11,
+      rects: segments.map((s) => s.getBoundingClientRect()),
+      due: task.dueAt,
+    };
+  };
+  dot.onpointermove = (e) => {
+    const d = dueDrag;
+    if (!d || d.pointer !== e.pointerId) return;
+    const dx = e.clientX - d.start;
+    if (!moved && Math.abs(dx) < 4 && (!panel || Math.abs(e.clientY - d.startY) < 4)) return;
+    if (panel && !moved) {
+      panel.classList.add("dragging-time");
+      const marker = document.createElement("span");
+      marker.className = "due-marker";
+      marker.style.top = d.bar.top + d.bar.height / 2 - 11 + "px";
+      document.body.append(marker);
+      d.marker = marker;
+    }
+    moved = true;
+    // Invert placement within each time segment, keeping the original grab offset.
+    const x = panel ? e.clientX : d.center + dx;
+    const i = d.rects.findIndex((r, j) => x < r.right || j === d.rects.length - 1);
+    const r = d.rects[i];
+    const fraction = Math.max(0, Math.min(1, (x - r.left - 11) / Math.max(1, r.width - 22)));
+    const hours = edges[i] + fraction * (edges[i + 1] - edges[i]);
+    const raw = now + hours * hourMs;
+    const due = !panel && Math.abs(dx) < 1 ? task.dueAt :
+      task.dueAt + Math.round((raw - task.dueAt) / hourMs) * hourMs;
+    if (!validDue(due)) return;
+    d.due = due;
+    const left = Math.max(d.rects[0].left + 11, Math.min(x, d.rects.at(-1).right - 11));
+    if (panel) {
+      d.marker.style.left = left - 11 + "px";
+    } else {
+      dot.classList.add("moving");
+      dot.style.transform = "translateX(" + (left - d.center) + "px)";
+    }
+    pointTip(d.marker || dot, dueLabel(due) + " " + dueWarning(task, due));
+  };
+  dot.onpointercancel = dot.onlostpointercapture = (e) => {
+    if (dueDrag?.pointer === e.pointerId && dueDrag.dot === dot) cancelDueDrag();
+  };
+  dot.onpointerup = (e) => {
+    if (dueDrag?.pointer !== e.pointerId) return;
+    const { due, bar } = dueDrag;
+    cancelDueDrag();
+    if (panel && moved) {
+      dismiss();
+      if (e.clientX < bar.left || e.clientX > bar.right ||
+          e.clientY < bar.top - 8 || e.clientY > bar.bottom + 8) return;
+    }
+    if (!moved || due === task.dueAt) return;
+    commit("已调整至 " + dueLabel(due) + " " + dueWarning(task, due), () => {
+      task.dueAt = due;
+      task.updated = Date.now();
+    });
+  };
+}
+function bindDueGroup(dot, items, when, mixed, edges, now) {
+  function leave() {
+    if (popup?.anchor !== dot || dueDrag) return;
+    clearTimeout(popup.leave);
+    popup.leave = setTimeout(() => {
+      if (popup?.anchor === dot && !dueDrag) dismiss();
+    }, 220);
+  }
+  function open() {
+    if (busy || dueDrag) return;
+    if (popup?.anchor === dot) {
+      clearTimeout(popup.leave);
+      return;
+    }
+    $("pointTip").hidden = true;
+    const entries = items.map(({ project, task }) => ({
+      id: task.id,
+      title: (mixed ? dueLabel(task.dueAt) + " · " : "") +
+        project.title + " · " + task.title,
+    }));
+    const panel = showList(dot, entries, false, when);
+    panel.classList.add("due-list");
+    panel.onmouseenter = () => clearTimeout(popup?.leave);
+    panel.onmouseleave = leave;
+    panel.querySelectorAll("[data-edit]").forEach((button, index) => {
+      bindDueDrag(button, items[index].task, edges, now, panel);
+    });
+  }
+  dot.onmouseenter = open;
+  dot.onmouseleave = leave;
+  dot.onclick = () => {
+    open();
+    if (popup?.anchor === dot) popup.panel.focus({ preventScroll: true });
+  };
+}
 function drawSchedule() {
+  cancelDueDrag();
+  if (popup?.anchor.classList.contains("due-group")) dismiss();
   const now = Date.now();
   const q = $("search").value.trim().toLowerCase();
   const points = [];
@@ -425,7 +568,6 @@ function drawSchedule() {
   if (!points.length) {
     segments.forEach((segment) => {
       segment.replaceChildren();
-      segment.style.removeProperty("height");
     });
     return;
   }
@@ -442,7 +584,7 @@ function drawSchedule() {
   const widths = segments.map((s) => s.clientWidth);
   const tracks = segments.map(() => []);
   const buttons = [];
-  // Group by exact time before placing dots. Nearby hours stay distinct.
+  // Keep exact time positions. Only combine nearby slots if all three rows are full.
   const slots = new Map();
   for (const point of points) {
     const key = point.task.dueAt;
@@ -450,22 +592,33 @@ function drawSchedule() {
     slots.get(key).push(point);
   }
   for (const slot of slots.values()) {
-    if (slot.length > 2) placeDot(slot[0], slot);
-    else for (const point of slot) placeDot(point);
-  }
-  function placeDot({ project, task, hours }, group) {
+    const { hours } = slot[0];
     const i =
       hours < 0 ? 0 : hours <= 24 ? 1 : hours <= 72 ? 2 : hours <= 168 ? 3 : 4;
     const fraction = (hours - edges[i]) / (edges[i + 1] - edges[i]);
     const left = Math.round(fraction * Math.max(0, widths[i] - 22));
-    const ends = tracks[i];
-    let row = ends.findIndex((end) => end <= left);
-    if (row < 0) row = ends.length;
-    ends[row] = left + 22;
-    const date = new Date(task.dueAt);
-    const when = localDay(date) + " " + pad(date.getHours()) + ":00";
+    const rows = tracks[i];
+    const count = slot.length === 2 ? 2 : 1;
+    const free = [0, 1, 2].filter((row) => (rows[row] ?? -22) + 22 <= left);
+    if (free.length < count) {
+      buttons.at(-1).items.push(...slot);
+      continue;
+    }
+    for (let n = 0; n < count; n++) {
+      const row = free[n];
+      rows[row] = left;
+      const items = count === 2 ? [slot[n]] : slot;
+      buttons.push({ i, row, left, items });
+    }
+  }
+  segments.forEach((s) => s.replaceChildren());
+  for (const { i, row, left, items } of buttons) {
+    const { task, project } = items[0];
+    const group = items.length > 1;
+    const mixed = task.dueAt !== items.at(-1).task.dueAt;
+    const when = mixed ? "相邻时段" : dueLabel(task.dueAt);
     const label = group
-      ? when + " · 查看同一时段的任务"
+      ? when + " · 查看任务列表"
       : project.title + " · " + task.title + "　" + when;
     const dot = document.createElement("button");
     dot.className = group ? "due-dot due-group" : "due-dot";
@@ -473,58 +626,33 @@ function drawSchedule() {
     dot.dataset.task = task.id;
     dot.setAttribute("aria-label", label);
     dot.style.left = left + "px";
-    dot.onclick = () => {
-      if (!busy) {
-        $("pointTip").hidden = true;
-        if (group) {
-          const items = group.map(({ project, task }) => ({
-            ...task,
-            title: project.title + " · " + task.title,
-          }));
-          showList(dot, items, false, when);
-        } else edit(task, project);
-      }
-    };
-    dot.onmouseenter = dot.onfocus = () => {
-      const tip = $("pointTip"),
-        rect = dot.getBoundingClientRect();
-      tip.textContent = label;
-      tip.hidden = false;
-      tip.style.left =
-        Math.min(
-          innerWidth - tip.offsetWidth - 8,
-          Math.max(8, rect.left + 11 - tip.offsetWidth / 2),
-        ) + "px";
-      tip.style.top =
-        (rect.top > tip.offsetHeight + 12
-          ? rect.top - tip.offsetHeight - 5
-          : rect.bottom + 5) + "px";
-    };
-    dot.onmouseleave = dot.onblur = () => {
-      $("pointTip").hidden = true;
-    };
-    buttons.push({ i, row, dot });
-  }
-  // Fit two overlapping times in the fixed track. Only denser stacks scroll.
-  const depth = Math.max(...tracks.map((t) => t.length));
-  segments.forEach((s) => {
-    s.replaceChildren();
-    s.style.height = Math.max(2, depth) * 17 + "px";
-  });
-  for (const { i, row, dot } of buttons) {
-    if (tracks[i].length > 1) {
-      dot.style.height = "17px";
-      dot.style.top = row * 17 + "px";
+    if (group) {
+      bindDueGroup(dot, items, when, mixed, edges, now);
     } else {
-      dot.style.top = "6px";
+      dot.onclick = () => {
+        if (busy) return;
+        $("pointTip").hidden = true;
+        edit(task, project);
+      };
+      bindDueDrag(dot, task, edges, now);
+      dot.onmouseenter = dot.onfocus = () => {
+        if (!dueDrag) pointTip(dot, label);
+      };
+      dot.onmouseleave = dot.onblur = () => {
+        if (!dueDrag) $("pointTip").hidden = true;
+      };
     }
+    const depth = tracks[i].length;
+    const height = depth === 3 ? 17 : 22;
+    dot.style.height = height + "px";
+    dot.style.top = (52 - depth * height) / 2 + row * height + "px";
     segments[i].append(dot);
   }
 }
 let lastMinute = Math.floor(Date.now() / 60000);
 function tickSchedule() {
   const minute = Math.floor(Date.now() / 60000);
-  if (minute === lastMinute || $("editor").open || popup) return;
+  if (dueDrag || minute === lastMinute || $("editor").open || popup) return;
   lastMinute = minute;
   if (!$("schedule").querySelector(".due-dot")) return;
   const focused = document.activeElement?.dataset.task;
