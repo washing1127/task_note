@@ -1007,6 +1007,53 @@ async function pasteImages(event) {
 const noteEditor = window.createNoteEditor?.($("note"), pasteImages);
 if (!noteEditor) $("note").addEventListener("paste", pasteImages);
 
+const saveKey = $("saveKey");
+const saveKeyPref = "task-note.save-key";
+const saveButton = $("form").querySelector(".primary");
+function updateSaveShortcut() {
+  const shifted = saveKey.value === "shift";
+  saveButton.title = shifted ? "Shift + 回车保存" : "回车保存";
+  saveButton.setAttribute("aria-keyshortcuts", shifted ? "Shift+Enter" : "Enter");
+}
+try {
+  if (localStorage.getItem(saveKeyPref) === "enter") saveKey.value = "enter";
+} catch {
+  // The default still works when browser storage is unavailable.
+}
+updateSaveShortcut();
+saveKey.onchange = () => {
+  updateSaveShortcut();
+  try {
+    localStorage.setItem(saveKeyPref, saveKey.value);
+  } catch {
+    settingsError(Error("快捷键仅在本次打开时有效，无法保存到本机。"));
+  }
+};
+
+// Handle save before CodeMirror processes Enter. Leave line breaks to the editor.
+$("form").addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  // Leave candidate confirmation to the IME, without invoking editor keymaps.
+  if (event.isComposing || event.keyCode === 229) {
+    event.stopPropagation();
+    return;
+  }
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const field = event.target;
+  const body = field === $("note") || field.closest(".cm-content");
+  if (!body && !field.matches('input[type="text"], input:not([type])')) return;
+  const saving = event.shiftKey === (saveKey.value === "shift");
+  if (body && !saving) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.repeat || busy || uploading) return;
+  if (saving) {
+    if (!saveButton.disabled) $("form").requestSubmit(saveButton);
+  } else if (field === $("name")) {
+    ($("form").querySelector(".cm-content") || $("note")).focus();
+  }
+}, true);
+
 let initialDraft;
 function dismissDialog(dialog) {
   if (
