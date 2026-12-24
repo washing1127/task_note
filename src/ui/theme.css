@@ -729,15 +729,18 @@ textarea {
 #history {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin-top: 18px;
 }
 #history:empty,
 #dates:empty {
   display: none;
 }
-#history strong {
-  font-size: 13px;
-  font-weight: 560;
+#progressText {
+  min-height: 72px;
+  margin-top: 6px;
+}
+#addProgress {
+  color: var(--accent);
+  padding-right: 0;
 }
 #history article {
   background: var(--tile);
@@ -1303,4 +1306,27 @@ body.effects {
   margin: 5px 0;
   border-radius: 6px;
   cursor: text;
+}
+.md-table {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 5px 4px;
+}
+.md-table table {
+  width: 100%;
+  border-collapse: collapse;
+  cursor: text;
+  font-size: 13px;
+}
+.md-table th,
+.md-table td {
+  border: 1px solid var(--control);
+  padding: 6px 10px;
+  min-width: 5em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.md-table th {
+  background: var(--tile);
+  font-weight: 600;
 }

@@ -53,6 +53,61 @@ class ListSymbol extends WidgetType {
   ignoreEvent() { return false; }
 }
 
+// Lezer omits empty TableCell nodes. Use delimiter positions to preserve blanks.
+function tableCells(row, doc) {
+  const edges = row.getChildren("TableDelimiter").map(d => d.from);
+  if (edges[0] !== row.from) edges.unshift(row.from - 1);
+  if (edges.at(-1) !== row.to - 1) edges.push(row.to);
+  return edges.slice(1).map((end, i) => {
+    const from = edges[i] + 1;
+    const raw = doc.sliceString(from, end);
+    return { from: from + raw.length - raw.trimStart().length, text: raw.trim().replaceAll("\\|", "|") };
+  });
+}
+
+class TablePreview extends WidgetType {
+  constructor(node, doc) {
+    super();
+    this.from = node.from;
+    this.raw = doc.sliceString(node.from, node.to);
+    const rule = node.getChild("TableDelimiter");
+    this.align = doc.sliceString(rule.from, rule.to).trim().replace(/^\||\|$/g, "")
+      .split("|").map(s => {
+        const col = s.trim();
+        return col.endsWith(":") ? (col.startsWith(":") ? "center" : "right") : "left";
+      });
+    this.rows = [node.getChild("TableHeader"), ...node.getChildren("TableRow")]
+      .map(row => tableCells(row, doc));
+  }
+  eq(other) { return this.from === other.from && this.raw === other.raw; }
+  toDOM(view) {
+    const wrap = document.createElement("div");
+    wrap.className = "md-table";
+    const table = document.createElement("table");
+    table.title = "点击编辑 Markdown 表格";
+    wrap.append(table);
+    const head = table.createTHead();
+    const body = table.createTBody();
+    this.rows.forEach((cells, i) => {
+      const row = (i ? body : head).insertRow();
+      this.align.forEach((align, j) => {
+        const cell = document.createElement(i ? "td" : "th");
+        cell.style.textAlign = align;
+        cell.textContent = cells[j]?.text || "";
+        cell.onmousedown = event => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          const anchor = cells[j]?.from ?? cells.at(-1)?.from ?? this.from;
+          view.dispatch({ selection: { anchor }, scrollIntoView: true });
+          view.focus();
+        };
+        row.append(cell);
+      });
+    });
+    return wrap;
+  }
+}
+
 const marks = {
   StrongEmphasis: "bold", Emphasis: "italic", Strikethrough: "strike",
   InlineCode: "inline-code", Link: "link", TaskMarker: "check",
@@ -72,6 +127,13 @@ function renderMarkdown(state) {
   state.field(parsed).iterate({
     enter({ name, from, to, node }) {
       const active = editing && start <= to && end >= from;
+      if (name === "Table") {
+        if (!active) {
+          const widget = new TablePreview(node, doc);
+          ranges.push(Decoration.replace({ widget, block: true }).range(from, to));
+        }
+        return false;
+      }
       if (!active && name === "ListMark" && node.parent.parent.name === "BulletList") {
         const task = node.parent.getChild("Task")?.getChild("TaskMarker");
         const text = !task ? "•" : doc.sliceString(task.from, task.to) === "[ ]" ? "☐" : "☑";

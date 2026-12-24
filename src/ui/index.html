@@ -235,7 +235,15 @@
             placeholder="记录进展、下一步或要检查的地方"
           ></textarea>
           <small id="imageStatus" role="status"></small>
-          <div id="history"></div>
+          <div id="progressSection" hidden>
+            <div class="row links">
+              <span>进度记录</span>
+              <button type="button" class="quiet push" id="addProgress" aria-controls="progressText" aria-expanded="false">＋ 追加进度</button>
+            </div>
+            <textarea id="progressText" rows="2" hidden aria-label="追加进度"
+              placeholder="记录进展、结论或下一步，保存任务时追加"></textarea>
+            <div id="history"></div>
+          </div>
           <details id="projectHistory" hidden>
             <summary id="completedCount"></summary>
             <div id="completedTasks"></div>

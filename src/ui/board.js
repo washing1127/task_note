@@ -890,6 +890,7 @@ function draft() {
     $("dueDay").value,
     $("dueHour").value,
     $("note").value,
+    $("progressText").value,
     refs(),
   ]);
 }
@@ -1040,7 +1041,7 @@ $("form").addEventListener("keydown", (event) => {
   }
   if (event.metaKey || event.ctrlKey || event.altKey) return;
   const field = event.target;
-  const body = field === $("note") || field.closest(".cm-content");
+  const body = field.matches("textarea") || field.closest(".cm-content");
   if (!body && !field.matches('input[type="text"], input:not([type])')) return;
   const saving = event.shiftKey === (saveKey.value === "shift");
   if (body && !saving) return;
@@ -1053,6 +1054,14 @@ $("form").addEventListener("keydown", (event) => {
     ($("form").querySelector(".cm-content") || $("note")).focus();
   }
 }, true);
+
+const progressText = $("progressText");
+$("addProgress").onclick = () => {
+  progressText.hidden = false;
+  $("addProgress").hidden = true;
+  $("addProgress").setAttribute("aria-expanded", "true");
+  progressText.focus();
+};
 
 let initialDraft;
 function dismissDialog(dialog) {
@@ -1120,9 +1129,14 @@ function edit(x, parent) {
   $("refs").replaceChildren();
   (x?.refs || []).forEach((r) => addRef(parent, r));
   $("addRef").onclick = () => addRef(parent);
+  $("progressSection").hidden = !task && !x?.progress?.length;
+  progressText.value = "";
+  progressText.hidden = true;
+  $("addProgress").hidden = !task;
+  $("addProgress").setAttribute("aria-expanded", "false");
   $("history").innerHTML = (x?.progress || [])
     .slice()
-    .reverse()
+    .sort((a, b) => b.at - a.at)
     .map(
       (r) =>
         "<article><small>" +
@@ -1134,8 +1148,6 @@ function edit(x, parent) {
         "</article>",
     )
     .join("");
-  if (x?.progress?.length)
-    $("history").insertAdjacentHTML("afterbegin", "<strong>进度记录</strong>");
   const completed = !task && x?.done
     ? x.tasks.filter(t => t.done).sort((a, b) => b.done - a.done)
     : [];
@@ -1235,6 +1247,10 @@ function edit(x, parent) {
           refs: refs(),
           updated: Date.now(),
         });
+        const text = progressText.value.trim();
+        if (task && text) {
+          item.progress.push({ at: item.updated, source: "我", text });
+        }
         if (!x) {
           list.push(item);
           if (parent) {
