@@ -439,6 +439,17 @@ input[type="checkbox"]:checked:after {
 .more {
   margin-left: auto;
 }
+.future-right .lane > :not(.future) + .future {
+  margin-left: auto;
+}
+.future-right .future:not([hidden]) ~ .more,
+.future-right .future:not([hidden]) ~ .add {
+  margin-left: 0;
+}
+.card.future:not(:hover):not(:focus-within) {
+  opacity: var(--future-opacity);
+  filter: var(--future-filter);
+}
 .more {
   width: 76px;
   padding: 8px 0;
@@ -956,6 +967,60 @@ textarea {
   text-align: right;
   color: var(--muted);
 }
+.sort-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+#settings .sort-keys label {
+  display: flex;
+  flex: 1 0 110px;
+  gap: 5px;
+  margin: 0;
+  color: var(--muted);
+}
+.sort-keys select {
+  color: var(--ink);
+  padding: 0 23px 0 8px;
+  background-position: right 5px center;
+}
+#settings #futureTasks {
+  padding: 0 0 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+}
+#futureTasks .row {
+  flex-wrap: wrap;
+  white-space: nowrap;
+}
+#futureSide {
+  width: auto;
+  max-width: 100%;
+}
+#futureDays {
+  width: 64px;
+  padding-inline: 7px;
+}
+.task-effect {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+#settings .task-effect label {
+  display: flex;
+  gap: 7px;
+  margin: 0;
+  cursor: pointer;
+}
+#settings .task-effect input:disabled,
+.task-effect input:disabled + output {
+  opacity: .45;
+  cursor: default;
+}
+#sortError,
+#futureError,
 #settings #themeError {
   color: var(--danger);
 }

@@ -108,6 +108,41 @@
         >
         <small id="themeError" role="alert"></small>
       </fieldset>
+      <fieldset id="sorting">
+        <legend>排序依据</legend>
+        <div class="sort-keys">
+          <label>1<select aria-label="第一排序依据"></select></label>
+          <label>2<select aria-label="第二排序依据"></select></label>
+          <label>3<select aria-label="第三排序依据"></select></label>
+        </div>
+        <small>先比第 1 项，相同再比下一项。优先级高、创建早的在前。</small>
+        <small>完成日期按预计时间从早到晚排，项目取最早到期的待办。已完成项按实际完成时间从新到旧排。</small>
+        <small id="sortError" role="alert"></small>
+      </fieldset>
+      <fieldset id="futureTasks">
+        <legend>远期任务</legend>
+        <div class="row">
+          <span>距到期超过</span>
+          <input id="futureDays" type="number" min="1" step="1" required value="7" aria-label="远期任务天数" />
+          <span>天</span>
+          <select id="futureSide" class="push" aria-label="远期任务位置">
+            <option value="left">靠左 · 按设置排序</option>
+            <option value="right" selected>靠右</option>
+          </select>
+        </div>
+        <div class="task-effect">
+          <label><input id="futureBlurOn" type="checkbox" />虚化</label>
+          <input id="futureBlur" type="range" min="0" max="100" value="35" aria-label="远期任务虚化程度" />
+          <output for="futureBlur" id="futureBlurValue"></output>
+        </div>
+        <div class="task-effect">
+          <label><input id="futureFadeOn" type="checkbox" checked />半透明</label>
+          <input id="futureFade" type="range" min="0" max="100" value="52" aria-label="远期任务半透明程度" />
+          <output for="futureFade" id="futureFadeValue"></output>
+        </div>
+        <small>只影响远期任务块，鼠标悬停时恢复清晰。</small>
+        <small id="futureError" role="alert"></small>
+      </fieldset>
       <fieldset>
         <legend>编辑快捷键</legend>
         <select id="saveKey" aria-label="保存与换行">

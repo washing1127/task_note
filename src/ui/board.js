@@ -120,11 +120,55 @@ async function refresh() {
     if (revision !== expected) purgeExpired();
   }
 }
-const peak = (p) =>
-  Math.max(-1, ...p.tasks.filter((t) => !t.done).map((t) => t.rank));
-const order = (a, b) => b.rank - a.rank || a.created - b.created;
-const projects = (a, b) =>
-  b.rank - a.rank || peak(b) - peak(a) || a.created - b.created;
+const sortPref = "task-note.sort-order";
+const sortLabels = { rank: "优先级", created: "创建日期", finish: "完成日期" };
+const sortInputs = [...$("sorting").querySelectorAll("select")];
+let sortKeys = Object.keys(sortLabels);
+try {
+  const saved = JSON.parse(localStorage.getItem(sortPref));
+  if (Array.isArray(saved) && saved.length === sortKeys.length &&
+      sortKeys.every(key => saved.includes(key))) sortKeys = saved;
+} catch {}
+sortInputs.forEach((select, index) => {
+  for (const [key, label] of Object.entries(sortLabels))
+    select.add(new Option(label, key));
+  select.value = sortKeys[index];
+  select.onchange = () => {
+    const other = sortKeys.indexOf(select.value);
+    sortKeys[other] = sortKeys[index];
+    sortKeys[index] = select.value;
+    sortInputs[other].value = sortKeys[other];
+    try {
+      localStorage.setItem(sortPref, JSON.stringify(sortKeys));
+      $("sortError").textContent = "";
+    } catch {
+      $("sortError").textContent = "排序仅本次有效，无法保存到本机。";
+    }
+    render();
+  };
+});
+
+function order(a, b) {
+  for (const key of sortKeys) {
+    let diff;
+    if (key === "rank") diff = b.rank - a.rank || (b.peak ?? 0) - (a.peak ?? 0);
+    else if (key === "created") diff = a.created - b.created;
+    else if (a.done && b.done) diff = b.done - a.done;
+    else diff = (a.dueAt ?? Infinity) - (b.dueAt ?? Infinity);
+    if (diff) return diff;
+  }
+  return 0;
+}
+// Keep derived project values out of the stored project and its backup.
+function projectSortKey(project) {
+  let peak = 0, dueAt = Infinity;
+  for (const task of project.tasks) {
+    if (task.done) continue;
+    peak = Math.max(peak, task.rank);
+    dueAt = Math.min(dueAt, task.dueAt ?? Infinity);
+  }
+  return { project, peak, dueAt, rank: project.rank, created: project.created };
+}
 const check = (x) =>
   '<input type="checkbox" aria-label="完成 ' +
   esc(x.title) +
@@ -649,14 +693,70 @@ function drawSchedule() {
     segments[i].append(dot);
   }
 }
+const futureKey = "task-note.future-tasks";
+const futureControls = $("futureTasks").querySelectorAll("input, select");
+let nextNear = Infinity;
+function paintFuture() {
+  for (const id of ["futureBlur", "futureFade"]) {
+    const range = $(id);
+    range.disabled = !$(id + "On").checked;
+    range.style.setProperty("--level", range.value + "%");
+    $(id + "Value").value = range.value + "%";
+  }
+  const board = $("board");
+  board.classList.toggle("future-right", $("futureSide").value === "right");
+  const blur = $("futureBlur").disabled ? 0 : $("futureBlur").valueAsNumber;
+  const fade = $("futureFade").disabled ? 0 : $("futureFade").valueAsNumber;
+  board.style.setProperty("--future-filter", blur ? `blur(${blur / 25}px)` : "none");
+  board.style.setProperty("--future-opacity", (100 - fade) / 100);
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(futureKey) || "{}");
+  for (const control of futureControls) {
+    const value = saved[control.id];
+    if (control.type === "checkbox") {
+      if (typeof value === "boolean") control.checked = value;
+    } else if (control.type === "select-one") {
+      if (value === "left" || value === "right") control.value = value;
+    } else if (Number.isSafeInteger(value) && value >= Number(control.min)) {
+      control.value = value;
+    }
+  }
+} catch {}
+let futureDays = $("futureDays").valueAsNumber;
+paintFuture();
+$("futureTasks").oninput = ({ target }) => {
+  if (target === $("futureDays")) {
+    if (!target.validity.valid || !Number.isSafeInteger(target.valueAsNumber)) return;
+    futureDays = target.valueAsNumber;
+  }
+  paintFuture();
+  if (target === $("futureDays") || target === $("futureSide")) render();
+  const saved = {
+    futureDays,
+    futureSide: $("futureSide").value,
+    futureBlurOn: $("futureBlurOn").checked,
+    futureBlur: $("futureBlur").valueAsNumber,
+    futureFadeOn: $("futureFadeOn").checked,
+    futureFade: $("futureFade").valueAsNumber,
+  };
+  try {
+    localStorage.setItem(futureKey, JSON.stringify(saved));
+    $("futureError").textContent = "";
+  } catch {
+    $("futureError").textContent = "远期任务设置仅本次有效，无法保存到本机。";
+  }
+};
+$("futureDays").onblur = () => { $("futureDays").value = futureDays; };
+
 let lastMinute = Math.floor(Date.now() / 60000);
 function tickSchedule() {
   const minute = Math.floor(Date.now() / 60000);
   if (dueDrag || minute === lastMinute || $("editor").open || popup) return;
   lastMinute = minute;
-  if (!$("schedule").querySelector(".due-dot")) return;
   const focused = document.activeElement?.dataset.task;
-  drawSchedule();
+  if (Date.now() >= nextNear) render();
+  else if ($("schedule").querySelector(".due-dot")) drawSchedule();
   if (focused)
     $("timeline")
       .querySelector(`[data-task="${focused}"]`)
@@ -677,10 +777,14 @@ function render() {
   renderBin();
   dismiss();
   lanes.clear();
+  const horizon = futureDays * 24 * hourMs;
+  const cutoff = Date.now() + horizon;
+  nextNear = Infinity;
+  const isFuture = (task) => task.dueAt != null && task.dueAt > cutoff;
   const q = $("search").value.trim().toLowerCase(),
     match = (x) => x.title.toLowerCase().includes(q);
   const active = data.filter((p) => !p.done),
-    past = data.filter((p) => p.done).sort((a, b) => b.done - a.done);
+    past = data.filter((p) => p.done).sort(order);
   $("info").textContent =
     active.length +
     " 个项目  ·  " +
@@ -690,17 +794,23 @@ function render() {
   function lane(p) {
     const list = p.tasks.filter((t) => match(p) || match(t)),
       todo = list.filter((t) => !t.done).sort(order),
-      done = list.filter((t) => t.done).sort((a, b) => b.done - a.done);
+      done = list.filter((t) => t.done).sort(order);
+    for (const task of todo) {
+      if (isFuture(task)) nextNear = Math.min(nextNear, task.dueAt - horizon);
+    }
+    if ($("futureSide").value === "right")
+      todo.sort((a, b) => Number(isFuture(a)) - Number(isFuture(b)));
     lanes.set(p.id, { todo, done });
     return `<section><div class="row">${check(p)}${title(p)}</div>
  <div class="lane"><button class="box" data-box="${p.id}" title="已完成任务" aria-label="已完成 ${done.length} 项" aria-expanded="false"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8M10 12h4"/></svg>${done.length}</button>
- ${todo.map((t) => `<div class="card" data-edit="${t.id}" title="${esc(t.title)} · 优先级${labels[t.rank]}">${check(t)}<button class="title" aria-label="${esc(t.title)}，优先级${labels[t.rank]}">${esc(t.title)}</button></div>`).join("")}
+ ${todo.map((t) => `<div class="card${isFuture(t) ? " future" : ""}" data-edit="${t.id}" title="${esc(t.title)} · 优先级${labels[t.rank]}">${check(t)}<button class="title" aria-label="${esc(t.title)}，优先级${labels[t.rank]}">${esc(t.title)}</button></div>`).join("")}
  <button class="more" data-more="${p.id}" aria-expanded="false" hidden>更多</button>
  ${addTask(p)}</div>
  <div class="resize-line" role="separator" tabindex="0" aria-label="调整所有项目栏高度" aria-valuemin="${minCard}" aria-valuemax="${maxCard}" title="拖动调整所有项目栏高度，双击恢复默认"></div></section>`;
   }
   const visible = (p) => match(p) || p.tasks.some(match);
-  const rows = active.filter(visible).sort(projects).map(lane);
+  const rows = active.filter(visible).map(projectSortKey).sort(order)
+    .map(({ project }) => lane(project));
   if (!q && !active.length) {
     rows.push(
       '<div class="empty"><span class="brand"><img src="mark.svg" alt="" width="54" height="54"></span><h2>创建新项目</h2><p class="meta">每个项目一行，任务按优先级从左到右排列。</p><button class="primary" data-new>＋ 新建项目</button></div>',
@@ -1149,7 +1259,7 @@ function edit(x, parent) {
     )
     .join("");
   const completed = !task && x?.done
-    ? x.tasks.filter(t => t.done).sort((a, b) => b.done - a.done)
+    ? x.tasks.filter(t => t.done).sort(order)
     : [];
   $("projectHistory").hidden = !completed.length;
   $("projectHistory").open = true;
