@@ -122,31 +122,85 @@ async function refresh() {
 }
 const sortPref = "task-note.sort-order";
 const sortLabels = { rank: "优先级", created: "创建日期", finish: "完成日期" };
-const sortInputs = [...$("sorting").querySelectorAll("select")];
 let sortKeys = Object.keys(sortLabels);
 try {
   const saved = JSON.parse(localStorage.getItem(sortPref));
   if (Array.isArray(saved) && saved.length === sortKeys.length &&
       sortKeys.every(key => saved.includes(key))) sortKeys = saved;
 } catch {}
-sortInputs.forEach((select, index) => {
-  for (const [key, label] of Object.entries(sortLabels))
-    select.add(new Option(label, key));
-  select.value = sortKeys[index];
-  select.onchange = () => {
-    const other = sortKeys.indexOf(select.value);
-    sortKeys[other] = sortKeys[index];
-    sortKeys[index] = select.value;
-    sortInputs[other].value = sortKeys[other];
-    try {
-      localStorage.setItem(sortPref, JSON.stringify(sortKeys));
-      $("sortError").textContent = "";
-    } catch {
-      $("sortError").textContent = "排序仅本次有效，无法保存到本机。";
-    }
-    render();
-  };
-});
+
+const sortList = $("sortKeys");
+const directions = { rank: "高 → 低", created: "早 → 晚", finish: "临近优先" };
+function showSortKeys() {
+  sortList.replaceChildren(...sortKeys.map((key, index) => {
+    const row = document.createElement("button");
+    row.dataset.key = key;
+    row.setAttribute("aria-label", `${sortLabels[key]}，第 ${index + 1} 位，按上下键移动`);
+    row.innerHTML = `<span class="grip" aria-hidden="true"></span>
+      <span class="sort-number">${index + 1}</span>${sortLabels[key]}
+      <small class="push">${directions[key]}</small>`;
+    return row;
+  }));
+}
+showSortKeys();
+
+function moveSortKey(from, to) {
+  if (from === to || to < 0 || to >= sortKeys.length) return;
+  sortKeys.splice(to, 0, ...sortKeys.splice(from, 1));
+  showSortKeys();
+  sortList.children[to].focus({ preventScroll: true });
+  try {
+    localStorage.setItem(sortPref, JSON.stringify(sortKeys));
+    $("sortError").textContent = "";
+  } catch {
+    $("sortError").textContent = "排序仅本次有效，无法保存到本机。";
+  }
+  previewTasks();
+  render();
+}
+
+let sortDrag;
+sortList.onkeydown = (event) => {
+  if (sortDrag || !["ArrowUp", "ArrowDown"].includes(event.key)) return;
+  event.preventDefault();
+  const from = sortKeys.indexOf(event.target.dataset.key);
+  moveSortKey(from, from + (event.key === "ArrowUp" ? -1 : 1));
+};
+sortList.onpointerdown = (event) => {
+  const row = event.target.closest("button");
+  if (!row || event.button !== 0 || sortDrag) return;
+  const from = sortKeys.indexOf(row.dataset.key);
+  sortList.setPointerCapture(event.pointerId);
+  sortDrag = { id: event.pointerId, from, to: from, y: event.clientY, height: row.offsetHeight };
+  row.classList.add("moving");
+};
+sortList.onpointermove = (event) => {
+  const drag = sortDrag;
+  if (!drag || drag.id !== event.pointerId) return;
+  const { from, height } = drag;
+  const last = sortKeys.length - 1;
+  const dy = Math.max(-from * height, Math.min((last - from) * height, event.clientY - drag.y));
+  drag.to = from + Math.round(dy / height);
+  [...sortList.children].forEach((row, i) => {
+    let shift = 0;
+    if (i === from) shift = dy;
+    else if (i > from && i <= drag.to) shift = -height;
+    else if (i < from && i >= drag.to) shift = height;
+    row.style.transform = `translateY(${shift}px)`;
+  });
+};
+function endSortDrag(event) {
+  if (!sortDrag || (event.pointerId != null && event.pointerId !== sortDrag.id)) return;
+  const { from, to } = sortDrag;
+  sortDrag = null;
+  for (const row of sortList.children) {
+    row.classList.remove("moving");
+    row.style.transform = "";
+  }
+  if (event.type === "pointerup") moveSortKey(from, to);
+}
+sortList.onpointerup = sortList.onlostpointercapture = sortList.onpointercancel = endSortDrag;
+$("settings").addEventListener("close", endSortDrag);
 
 function order(a, b) {
   for (const key of sortKeys) {
@@ -696,6 +750,30 @@ function drawSchedule() {
 const futureKey = "task-note.future-tasks";
 const futureControls = $("futureTasks").querySelectorAll("input, select");
 let nextNear = Infinity;
+// Example dates are offsets in days. No board records are used in the preview.
+const samples = [
+  { title: "需求文档", rank: 3, created: 2, dueAt: 4 },
+  { title: "接口联调", rank: 2, created: 3, dueAt: 1 },
+  { title: "算力支持", rank: 1, created: 1, dueAt: 14 },
+];
+function previewTasks() {
+  const lane = $("sampleLane");
+  const cards = [...samples];
+  sortTasks(cards, futureDays);
+  lane.replaceChildren(...cards.map(task => {
+    const card = document.createElement("span");
+    card.className = "sample-card";
+    card.classList.toggle("future", task.dueAt > futureDays);
+    card.textContent = task.title;
+    card.title = `优先级${labels[task.rank]} · ${task.dueAt} 天后到期`;
+    return card;
+  }));
+}
+function sortTasks(tasks, cutoff) {
+  tasks.sort(order);
+  if ($("futureSide").value === "right")
+    tasks.sort((a, b) => Number(a.dueAt > cutoff) - Number(b.dueAt > cutoff));
+}
 function paintFuture() {
   for (const id of ["futureBlur", "futureFade"]) {
     const range = $(id);
@@ -703,12 +781,13 @@ function paintFuture() {
     range.style.setProperty("--level", range.value + "%");
     $(id + "Value").value = range.value + "%";
   }
-  const board = $("board");
-  board.classList.toggle("future-right", $("futureSide").value === "right");
   const blur = $("futureBlur").disabled ? 0 : $("futureBlur").valueAsNumber;
   const fade = $("futureFade").disabled ? 0 : $("futureFade").valueAsNumber;
-  board.style.setProperty("--future-filter", blur ? `blur(${blur / 25}px)` : "none");
-  board.style.setProperty("--future-opacity", (100 - fade) / 100);
+  for (const target of [$("board"), $("sampleLane")]) {
+    target.classList.toggle("future-right", $("futureSide").value === "right");
+    target.style.setProperty("--future-filter", blur ? `blur(${blur / 25}px)` : "none");
+    target.style.setProperty("--future-opacity", (100 - fade) / 100);
+  }
 }
 try {
   const saved = JSON.parse(localStorage.getItem(futureKey) || "{}");
@@ -725,13 +804,17 @@ try {
 } catch {}
 let futureDays = $("futureDays").valueAsNumber;
 paintFuture();
+previewTasks();
 $("futureTasks").oninput = ({ target }) => {
   if (target === $("futureDays")) {
     if (!target.validity.valid || !Number.isSafeInteger(target.valueAsNumber)) return;
     futureDays = target.valueAsNumber;
   }
   paintFuture();
-  if (target === $("futureDays") || target === $("futureSide")) render();
+  if (target === $("futureDays") || target === $("futureSide")) {
+    previewTasks();
+    render();
+  }
   const saved = {
     futureDays,
     futureSide: $("futureSide").value,
@@ -793,13 +876,12 @@ function render() {
   const addTask = (p) => `<button class="add" aria-label="添加任务" data-add="${p.id}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>`;
   function lane(p) {
     const list = p.tasks.filter((t) => match(p) || match(t)),
-      todo = list.filter((t) => !t.done).sort(order),
+      todo = list.filter((t) => !t.done),
       done = list.filter((t) => t.done).sort(order);
     for (const task of todo) {
       if (isFuture(task)) nextNear = Math.min(nextNear, task.dueAt - horizon);
     }
-    if ($("futureSide").value === "right")
-      todo.sort((a, b) => Number(isFuture(a)) - Number(isFuture(b)));
+    sortTasks(todo, cutoff);
     lanes.set(p.id, { todo, done });
     return `<section><div class="row">${check(p)}${title(p)}</div>
  <div class="lane"><button class="box" data-box="${p.id}" title="已完成任务" aria-label="已完成 ${done.length} 项" aria-expanded="false"><svg width="21" height="21" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" fill="none"><rect x="3" y="4" width="18" height="4" rx="1"/><path d="M5 8v12h14V8M10 12h4"/></svg>${done.length}</button>
@@ -918,6 +1000,26 @@ async function commit(msg, fn, allowUndo = true) {
     render();
   }
 }
+function updateRefSummary() {
+  const rows = refs();
+  $("refCount").textContent = rows.length || "";
+  const first = rows[0];
+  $("refSummary").textContent = first
+    ? [first.agent, first.name || first.project || first.id].filter(Boolean).join(" · ")
+    : "";
+  $("refSummary").title = rows.map(r =>
+    [r.agent, r.project, r.name].filter(Boolean).join(" · ")
+  ).join("\n");
+}
+function showRefs(open) {
+  $("toggleRefs").setAttribute("aria-expanded", String(open));
+  $("refs").hidden = !open;
+  updateRefSummary();
+}
+$("toggleRefs").onclick = () => showRefs($("refs").hidden);
+$("refSummary").onclick = () => showRefs(true);
+$("refs").oninput = updateRefSummary;
+$("refs").onchange = updateRefSummary;
 function addRef(parent, r = {}) {
   const task = !!parent;
   const row = document.createElement("div");
@@ -979,9 +1081,13 @@ function addRef(parent, r = {}) {
   del.type = "button";
   del.textContent = "×";
   del.setAttribute("aria-label", "移除关联");
-  del.onclick = () => row.remove();
+  del.onclick = () => {
+    row.remove();
+    showRefs(!!$("refs").children.length);
+  };
   row.append(del);
   $("refs").append(row);
+  return row;
 }
 function refs() {
   return Array.from($("refs").children, (row) =>
@@ -1001,6 +1107,7 @@ function draft() {
     $("dueHour").value,
     $("note").value,
     $("progressText").value,
+    progressRows.map(r => [r.text, r.deleted]),
     refs(),
   ]);
 }
@@ -1015,7 +1122,7 @@ function picgoPort() {
   return input.valueAsNumber;
 }
 if (native) {
-  $("images").hidden = false;
+  document.querySelector('[aria-controls="uploads"]').hidden = false;
   const service = $("imageService");
   const port = $("picgoPort");
   const pref = "task-note.picgo";
@@ -1136,8 +1243,9 @@ saveKey.onchange = () => {
   updateSaveShortcut();
   try {
     localStorage.setItem(saveKeyPref, saveKey.value);
+    $("keyError").textContent = "";
   } catch {
-    settingsError(Error("快捷键仅在本次打开时有效，无法保存到本机。"));
+    $("keyError").textContent = "快捷键仅在本次打开时有效，无法保存到本机。";
   }
 };
 
@@ -1165,7 +1273,214 @@ $("form").addEventListener("keydown", (event) => {
   }
 }, true);
 
+// The stored array stays untouched until the task is saved. Use the original
+// index so records with identical timestamps can be edited independently.
+let progressRows = [];
+const progressMenu = $("progressMenu");
+let menuTrigger, statusTimer;
+function hideProgressMenu() {
+  progressMenu.hidden = true;
+  menuTrigger?.setAttribute("aria-expanded", "false");
+  menuTrigger = null;
+  progressMenu.onclick = null;
+}
+function openProgressMenu(button, action, point) {
+  const repeat = menuTrigger === button && !point;
+  hideProgressMenu();
+  if (repeat) return;
+  menuTrigger = button;
+  button.setAttribute("aria-expanded", "true");
+  const rect = button.getBoundingClientRect();
+  progressMenu.hidden = false;
+  const { offsetWidth: w, offsetHeight: h } = progressMenu;
+  const left = point ? point.clientX : rect.right - w;
+  const top = point ? point.clientY : rect.bottom;
+  progressMenu.style.left = Math.max(6, Math.min(left, innerWidth - w - 6)) + "px";
+  progressMenu.style.top = Math.max(6, top + h < innerHeight - 6 ? top : top - h - (point ? 0 : rect.height)) + "px";
+  progressMenu.onclick = event => {
+    const key = event.target.dataset.action;
+    if (!key) return;
+    hideProgressMenu();
+    action(key);
+  };
+  progressMenu.firstElementChild.focus({ preventScroll: true });
+}
+$("editor").addEventListener("pointerdown", event => {
+  if (menuTrigger && !progressMenu.contains(event.target) && !menuTrigger.contains(event.target))
+    hideProgressMenu();
+});
+$("editor").addEventListener("scroll", hideProgressMenu, true);
+$("editor").addEventListener("close", hideProgressMenu);
+window.addEventListener("resize", hideProgressMenu);
+progressMenu.onfocusout = event => {
+  if (event.relatedTarget && !progressMenu.contains(event.relatedTarget)) hideProgressMenu();
+};
+progressMenu.onkeydown = event => {
+  if (event.key === "Escape") {
+    event.preventDefault();
+    const trigger = menuTrigger;
+    hideProgressMenu();
+    trigger?.focus({ preventScroll: true });
+  }
+};
+async function copyProgress(text) {
+  const status = $("progressStatus");
+  try {
+    if (native) await native.postMessage({ op: "copyProgress", body: text });
+    else await navigator.clipboard.writeText(text);
+    status.textContent = "已复制进度正文";
+  } catch {
+    status.textContent = "复制失败，请选中文字手动复制。";
+  }
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { status.textContent = ""; }, 2000);
+}
+function loadProgress(records) {
+  $("progressStatus").textContent = "";
+  progressRows = records.map(original => ({ original, text: original.text, deleted: false }));
+  $("progressCount").textContent = records.length;
+  const rows = [...progressRows].sort((a, b) => b.original.at - a.original.at);
+  $("history").replaceChildren(...rows.map(progressArticle));
+}
+function progressArticle(row) {
+  const { original } = row;
+  const article = document.createElement("article");
+  function refresh() {
+    $("progressCount").textContent = progressRows.filter(r => !r.deleted).length;
+    draw();
+    $("form").dispatchEvent(new Event("input"));
+  }
+  function draw() {
+    article.oncontextmenu = null;
+    if (row.deleted) {
+      article.innerHTML = '<div class="removed-progress">已删除 · <button type="button" class="plain">撤销</button></div>';
+      article.querySelector("button").onclick = () => {
+        row.deleted = false;
+        refresh();
+      };
+      return;
+    }
+    const changed = original.editedAt || original.text !== row.text;
+    article.innerHTML = `<small><strong>${esc(original.source || "Agent")}</strong><time>${esc(date(original.at))}</time>${changed ? "<span>已编辑</span>" : ""}</small>
+      <button type="button" class="progress-more plain" aria-label="进度操作" aria-expanded="false" aria-controls="progressMenu">···</button><div></div>`;
+    const button = article.querySelector("button");
+    article.lastElementChild.textContent = row.text;
+    function action(key) {
+      if (key === "copy") return copyProgress(row.text);
+      if (key === "delete") {
+        row.deleted = true;
+        refresh();
+        return;
+      }
+      article.oncontextmenu = null;
+      button.hidden = true;
+      const body = article.lastElementChild;
+      body.innerHTML = '<textarea rows="3" aria-label="编辑进度"></textarea><div class="row"><button type="button" class="plain push">取消</button><button type="button" class="plain">完成</button></div>';
+      const input = body.querySelector("textarea");
+      const [cancel, finish] = body.querySelectorAll("button");
+      const before = row.text;
+      input.value = before;
+      input.oninput = () => {
+        row.text = input.value;
+        input.setCustomValidity("");
+      };
+      cancel.onclick = () => {
+        row.text = before;
+        refresh();
+      };
+      input.onkeydown = event => {
+        if (event.key === "Escape" && !event.isComposing) {
+          event.preventDefault();
+          cancel.click();
+        }
+      };
+      finish.onclick = () => {
+        if (input.value.trim()) refresh();
+        else reportEmptyProgress(input);
+      };
+      input.focus();
+    }
+    button.onclick = () => openProgressMenu(button, action);
+    article.oncontextmenu = event => {
+      event.preventDefault();
+      openProgressMenu(button, action, event);
+    };
+  }
+  draw();
+  return article;
+}
+function reportEmptyProgress(input) {
+  showProgress(true);
+  input.setCustomValidity("进度不能为空，请填写内容或取消编辑。");
+  input.reportValidity();
+  input.setCustomValidity("");
+}
+
 const progressText = $("progressText");
+const splitter = $("paneSplitter");
+const panes = splitter.parentElement;
+const splitKey = "task-note.progress-width";
+const defaultSplit = 36;
+let splitWidth = defaultSplit;
+try {
+  const saved = Number(localStorage.getItem(splitKey));
+  if (saved >= 26 && saved <= 60) splitWidth = saved;
+} catch {}
+
+function setSplit(percent, save = false) {
+  const min = Math.max(26, Math.ceil(23000 / panes.clientWidth));
+  const width = Math.min(60, Math.max(min, percent));
+  panes.style.setProperty("--progress-width", width + "%");
+  splitter.setAttribute("aria-valuemin", min);
+  splitter.setAttribute("aria-valuenow", Math.round(width));
+  if (save) {
+    splitWidth = width;
+    try { localStorage.setItem(splitKey, String(width)); } catch {}
+  }
+}
+let splitDrag;
+new ResizeObserver(() => {
+  if (!splitDrag && splitter.offsetWidth) setSplit(splitWidth);
+}).observe(panes);
+splitter.onpointerdown = (event) => {
+  if (event.button !== 0 || splitDrag) return;
+  event.preventDefault();
+  splitter.setPointerCapture(event.pointerId);
+  splitDrag = {
+    id: event.pointerId,
+    start: event.clientX,
+    width: $("progressSection").getBoundingClientRect().width,
+  };
+  splitter.classList.add("dragging");
+};
+function resizePanes(event) {
+  if (event.pointerId !== splitDrag?.id) return;
+  const width = splitDrag.width + event.clientX - splitDrag.start;
+  const done = event.type === "pointerup";
+  if (splitter.offsetWidth) setSplit(width * 100 / panes.clientWidth, done);
+  if (done) endSplit();
+}
+function endSplit() {
+  splitDrag = null;
+  splitter.classList.remove("dragging");
+  if (splitter.offsetWidth) setSplit(splitWidth);
+}
+splitter.onpointermove = splitter.onpointerup = resizePanes;
+splitter.onlostpointercapture = splitter.onpointercancel = endSplit;
+splitter.ondblclick = () => setSplit(defaultSplit, true);
+splitter.onkeydown = (event) => {
+  const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+  if (!step) return;
+  event.preventDefault();
+  setSplit(Number(splitter.getAttribute("aria-valuenow")) + step, true);
+};
+
+function showProgress(open) {
+  $("progressSection").hidden = !open;
+  $("toggleProgress").setAttribute("aria-expanded", String(open));
+  $("toggleProgress").querySelector("span").textContent = open ? "收起进度" : "展开进度";
+}
+$("toggleProgress").onclick = () => showProgress($("progressSection").hidden);
 $("addProgress").onclick = () => {
   progressText.hidden = false;
   $("addProgress").hidden = true;
@@ -1218,6 +1533,7 @@ async function openMarkdown(id) {
 function edit(x, parent) {
   const task = !!parent,
     d = $("editor");
+  d.classList.toggle("task-editor", task);
   $("heading").textContent = (x ? "编辑" : "新建") + (task ? "任务" : "项目");
   if (task) {
     const context = document.createElement("span");
@@ -1235,29 +1551,23 @@ function edit(x, parent) {
   $("formError").textContent = "";
   $("form").querySelector(".primary").disabled = false;
   $("remove").disabled = false;
-  $("linkLabel").textContent = task ? "关联对话（可选）" : "关联项目（可选）";
+  $("linkLabel").textContent = task ? "关联对话" : "关联项目";
   $("refs").replaceChildren();
   (x?.refs || []).forEach((r) => addRef(parent, r));
-  $("addRef").onclick = () => addRef(parent);
-  $("progressSection").hidden = !task && !x?.progress?.length;
+  showRefs(!task && !!x?.refs?.length);
+  $("addRef").onclick = () => {
+    const row = addRef(parent);
+    showRefs(true);
+    row.querySelector("select, input:not([hidden])").focus();
+    updateButton();
+  };
+  showProgress(task || !!x?.progress?.length);
+  loadProgress(x?.progress || []);
   progressText.value = "";
   progressText.hidden = true;
   $("addProgress").hidden = !task;
   $("addProgress").setAttribute("aria-expanded", "false");
-  $("history").innerHTML = (x?.progress || [])
-    .slice()
-    .sort((a, b) => b.at - a.at)
-    .map(
-      (r) =>
-        "<article><small>" +
-        esc(date(r.at)) +
-        " · " +
-        esc(r.source || "Agent") +
-        "</small>" +
-        esc(r.text) +
-        "</article>",
-    )
-    .join("");
+
   const completed = !task && x?.done
     ? x.tasks.filter(t => t.done).sort(order)
     : [];
@@ -1307,7 +1617,7 @@ function edit(x, parent) {
   function updateButton() {
     md.textContent =
       x && draft() === initialDraft
-        ? "用默认应用打开 .md ↗"
+        ? "打开 .md ↗"
         : "保存并打开 .md ↗";
   }
   updateButton();
@@ -1331,6 +1641,8 @@ function edit(x, parent) {
   };
   async function save(openAfter) {
     if (uploading) return;
+    const blank = [...$("history").querySelectorAll("textarea")].find(input => !input.value.trim());
+    if (blank) return reportEmptyProgress(blank);
     const name = $("name").value.trim();
     if (!name) {
       $("name").focus();
@@ -1357,6 +1669,9 @@ function edit(x, parent) {
           refs: refs(),
           updated: Date.now(),
         });
+        item.progress = progressRows.filter(row => !row.deleted).map(({ original, text }) =>
+          text === original.text ? original : { ...original, text, editedAt: item.updated }
+        );
         const text = progressText.value.trim();
         if (task && text) {
           item.progress.push({ at: item.updated, source: "我", text });
@@ -1377,6 +1692,7 @@ function edit(x, parent) {
     if (openAfter) await openMarkdown(saved.id);
   }
   d.showModal();
+  $("history").scrollTop = $("refs").scrollTop = d.querySelector(".fields").scrollTop = 0;
   $("name").focus();
 }
 $("board").onclick = $("completedTasks").onclick = async (e) => {
@@ -1626,6 +1942,18 @@ async function loadThemes(initial = false) {
     settingsError(e);
   }
 }
+const categories = $("settings").querySelectorAll("nav [aria-controls]");
+for (const button of categories) {
+  button.onclick = () => {
+    for (const tab of categories) {
+      tab.setAttribute("aria-pressed", String(tab === button));
+      $(tab.getAttribute("aria-controls")).hidden = tab !== button;
+    }
+    $("categoryTitle").textContent = button.textContent.trim();
+    $("settingsPreview").hidden = $("tasks").hidden && $("appearance").hidden;
+    $("settings").querySelector(".settings-scroll").scrollTop = 0;
+  };
+}
 $("settingsButton").onclick = () => {
   renderBin();
   $("settings").showModal();
@@ -1659,7 +1987,7 @@ if (native) {
     window.addEventListener("focus", () => loadThemes());
   });
 } else {
-  $("folder").hidden = $("themeHint").hidden = true;
+  $("folder").hidden = $("themeHint").previousElementSibling.hidden = true;
 }
 $("create").onclick = () => edit();
 $("closeEditor").onclick = () => dismissDialog($("editor"));

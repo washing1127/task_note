@@ -69,130 +69,164 @@
       <div id="board"></div>
     </main>
     <dialog id="settings" aria-labelledby="settingsTitle">
-      <div class="row">
+      <nav aria-label="设置分类">
         <h2 id="settingsTitle">设置</h2>
-        <button id="closeSettings" class="push quiet" aria-label="关闭设置">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m6 6 12 12M6 18 18 6" />
-          </svg>
+        <button aria-controls="appearance" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 0 0 0 18c4 0-1-6 4-6 7 0 6-12-4-12ZM7 11h.5M10 7h.5M15 8h.5" /></svg>外观
         </button>
+        <button aria-controls="tasks" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 12l3 3 5-6" /></svg>任务
+        </button>
+        <button aria-controls="editing" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3" /></svg>编辑
+        </button>
+        <button aria-controls="uploads" aria-pressed="false" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v15H3zM3 17l5-5 4 4 4-5 5 6M14 9h1" /></svg>图床
+        </button>
+        <button aria-controls="storage" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v4H3zM5 11v9h14v-9M10 14h4" /></svg>数据
+        </button>
+        <button id="openBin" title="删除后保留 10 天">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+          </svg>
+          回收站 <span id="binCount">0</span>
+        </button>
+      </nav>
+      <div class="settings-body">
+        <div class="row">
+          <h2 id="categoryTitle">任务</h2>
+          <button id="closeSettings" class="push quiet" aria-label="关闭设置">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m6 6 12 12M6 18 18 6" />
+            </svg>
+          </button>
+        </div>
+        <div class="settings-scroll">
+          <div id="appearance" hidden>
+            <fieldset>
+              <legend>主题 <button class="setting-help" aria-label="主题说明" aria-describedby="themeHint">?</button><span role="tooltip" id="themeHint">每个主题一个子文件夹，内含 theme.css。</span></legend>
+              <div class="row">
+                <select id="theme" aria-label="主题">
+                  <option value="">默认</option>
+                </select>
+                <button class="quiet" id="folder" title="在访达中打开主题文件夹">
+                  打开主题文件夹 ↗
+                </button>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>窗口效果</legend>
+              <label for="blur"
+                >毛玻璃<input
+                  id="blur"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value="0"
+                /><output for="blur" id="blurValue">0%</output></label
+              >
+              <label for="transparency"
+                >透明度<input
+                  id="transparency"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value="0"
+                /><output for="transparency" id="transparencyValue">0%</output></label
+              >
+              <small id="themeError" role="alert"></small>
+            </fieldset>
+          </div>
+          <div id="tasks">
+            <fieldset id="sorting">
+              <legend>排序依据 <button class="setting-help" aria-label="排序说明" aria-describedby="sortHint">?</button><span role="tooltip" id="sortHint">先比较第 1 项，相同再比较下一项。项目取最早到期的待办，已完成项按实际完成时间从新到旧排。</span></legend>
+              <small class="sort-tip">拖动排序 · ↑ ↓ 微调</small>
+              <div id="sortKeys" class="setting-group"></div>
+              <small id="sortError" role="alert"></small>
+            </fieldset>
+            <fieldset id="futureTasks">
+              <legend>远期任务 <button class="setting-help" aria-label="远期任务说明" aria-describedby="futureHint">?</button><span role="tooltip" id="futureHint">只影响超过设定天数的待办。鼠标悬停时恢复清晰。靠左时沿用排序依据，靠右时远期任务单独排在右侧。</span></legend>
+              <div class="setting-group">
+                <div class="row">
+                  <span>距到期超过</span>
+                  <input id="futureDays" type="number" min="1" step="1" required value="7" aria-label="远期任务天数" />
+                  <span>天</span>
+                  <span class="push">排列位置</span>
+                  <select id="futureSide" aria-label="远期任务位置">
+                    <option value="left">靠左</option>
+                    <option value="right" selected>靠右</option>
+                  </select>
+                </div>
+                <div class="task-effect">
+                  <label><input id="futureBlurOn" type="checkbox" role="switch" />虚化</label>
+                  <input id="futureBlur" type="range" min="0" max="100" value="35" aria-label="远期任务虚化程度" />
+                  <output for="futureBlur" id="futureBlurValue"></output>
+                </div>
+                <div class="task-effect">
+                  <label><input id="futureFadeOn" type="checkbox" role="switch" checked />半透明</label>
+                  <input id="futureFade" type="range" min="0" max="100" value="52" aria-label="远期任务半透明程度" />
+                  <output for="futureFade" id="futureFadeValue"></output>
+                </div>
+              </div>
+              <small id="futureError" role="alert"></small>
+            </fieldset>
+          </div>
+          <div id="editing" hidden>
+            <fieldset>
+              <legend>编辑快捷键</legend>
+              <select id="saveKey" aria-label="保存与换行">
+                <option value="shift">Shift + 回车保存，回车换行</option>
+                <option value="enter">回车保存，Shift + 回车换行</option>
+              </select>
+            </fieldset>
+            <small id="keyError" role="alert"></small>
+          </div>
+          <div id="uploads" hidden>
+            <fieldset id="images">
+              <legend>粘贴图片时 <button class="setting-help" aria-label="图床说明" aria-describedby="picgoHint">?</button><span role="tooltip" id="picgoHint">开启后，图片会上传到 PicGo 当前图床，并在正文插入 Markdown 链接。检查连接不会上传图片。</span></legend>
+              <div class="row">
+                <select id="imageService" aria-label="粘贴图片时">
+                  <option value="">关闭自动上传</option>
+                  <option value="picgo">PicGo.app</option>
+                </select>
+                <button id="checkPicgo">检查连接</button>
+              </div>
+              <div class="row picgo-port">
+                <span>本机端口</span>
+                <input id="picgoPort" aria-label="PicGo 本机端口" type="number" min="1" max="65535" required value="36677" />
+              </div>
+              <small id="picgoStatus" role="status"></small>
+            </fieldset>
+          </div>
+          <div id="storage" hidden>
+            <fieldset>
+              <legend>备份</legend>
+              <div class="row">
+                <button id="backup">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+                    /></svg
+                  >导出备份
+                </button>
+                <button id="restore">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M12 15V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
+                    /></svg
+                  >导入备份
+                </button>
+                <input hidden id="file" type="file" accept=".json" />
+              </div>
+            </fieldset>
+          </div>
+          <fieldset id="settingsPreview">
+            <legend>任务栏预览</legend>
+            <div id="sampleLane" class="setting-group"></div>
+          </fieldset>
+        </div>
       </div>
-      <fieldset>
-        <legend>主题</legend>
-        <div class="row">
-          <select id="theme" aria-label="主题">
-            <option value="">默认</option>
-          </select>
-          <button class="quiet" id="folder" title="在访达中打开主题文件夹">
-            打开主题文件夹 ↗
-          </button>
-        </div>
-        <small id="themeHint">每个主题一个子文件夹，内含 theme.css</small>
-        <label for="blur"
-          >毛玻璃<input
-            id="blur"
-            type="range"
-            min="0"
-            max="100"
-            value="0"
-          /><output for="blur" id="blurValue">0%</output></label
-        >
-        <label for="transparency"
-          >透明度<input
-            id="transparency"
-            type="range"
-            min="0"
-            max="100"
-            value="0"
-          /><output for="transparency" id="transparencyValue">0%</output></label
-        >
-        <small id="themeError" role="alert"></small>
-      </fieldset>
-      <fieldset id="sorting">
-        <legend>排序依据</legend>
-        <div class="sort-keys">
-          <label>1<select aria-label="第一排序依据"></select></label>
-          <label>2<select aria-label="第二排序依据"></select></label>
-          <label>3<select aria-label="第三排序依据"></select></label>
-        </div>
-        <small>先比第 1 项，相同再比下一项。优先级高、创建早的在前。</small>
-        <small>完成日期按预计时间从早到晚排，项目取最早到期的待办。已完成项按实际完成时间从新到旧排。</small>
-        <small id="sortError" role="alert"></small>
-      </fieldset>
-      <fieldset id="futureTasks">
-        <legend>远期任务</legend>
-        <div class="row">
-          <span>距到期超过</span>
-          <input id="futureDays" type="number" min="1" step="1" required value="7" aria-label="远期任务天数" />
-          <span>天</span>
-          <select id="futureSide" class="push" aria-label="远期任务位置">
-            <option value="left">靠左 · 按设置排序</option>
-            <option value="right" selected>靠右</option>
-          </select>
-        </div>
-        <div class="task-effect">
-          <label><input id="futureBlurOn" type="checkbox" />虚化</label>
-          <input id="futureBlur" type="range" min="0" max="100" value="35" aria-label="远期任务虚化程度" />
-          <output for="futureBlur" id="futureBlurValue"></output>
-        </div>
-        <div class="task-effect">
-          <label><input id="futureFadeOn" type="checkbox" checked />半透明</label>
-          <input id="futureFade" type="range" min="0" max="100" value="52" aria-label="远期任务半透明程度" />
-          <output for="futureFade" id="futureFadeValue"></output>
-        </div>
-        <small>只影响远期任务块，鼠标悬停时恢复清晰。</small>
-        <small id="futureError" role="alert"></small>
-      </fieldset>
-      <fieldset>
-        <legend>编辑快捷键</legend>
-        <select id="saveKey" aria-label="保存与换行">
-          <option value="shift">Shift + 回车保存，回车换行</option>
-          <option value="enter">回车保存，Shift + 回车换行</option>
-        </select>
-      </fieldset>
-      <fieldset id="images" hidden>
-        <legend>图床</legend>
-        <div class="row">
-          <select id="imageService" aria-label="粘贴图片时">
-            <option value="">关闭自动上传</option>
-            <option value="picgo">PicGo.app</option>
-          </select>
-          <button id="checkPicgo">检查连接</button>
-        </div>
-        <div class="row picgo-port">
-          <span>本机端口</span>
-          <input id="picgoPort" aria-label="PicGo 本机端口" type="number" min="1" max="65535" required value="36677" />
-        </div>
-        <small>开启后，粘贴到正文的图片会上传到 PicGo 当前图床，并插入 Markdown 链接。检查连接不会上传图片。</small>
-        <small id="picgoStatus" role="status"></small>
-      </fieldset>
-      <fieldset>
-        <legend>备份</legend>
-        <div class="row">
-          <button id="backup">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
-              /></svg
-            >导出备份
-          </button>
-          <button id="restore">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                d="M12 15V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"
-              /></svg
-            >导入备份
-          </button>
-          <input hidden id="file" type="file" accept=".json" />
-        </div>
-      </fieldset>
-      <button id="openBin">
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
-        </svg>
-        回收站 <span id="binCount">0</span
-        ><small class="push">保留 10 天　›</small>
-      </button>
     </dialog>
     <dialog id="bin" aria-labelledby="binTitle">
       <div class="row">
@@ -206,7 +240,12 @@
     <dialog id="editor" aria-labelledby="heading">
       <form id="form">
         <div class="row dialog-head">
+          <svg class="task-only" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h7l2 3h9v12H3z"/></svg>
           <h2 id="heading"></h2>
+          <button type="button" class="quiet task-only" id="toggleProgress" aria-controls="progressSection" aria-expanded="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16"/></svg>
+            <span>收起进度</span>
+          </button>
           <button
             class="push quiet"
             type="button"
@@ -231,76 +270,96 @@
             <div>
               <label for="rank">优先级</label
               ><select id="rank">
-                <option value="3">高</option>
-                <option value="2" selected>中</option>
-                <option value="1">低</option>
+                <option value="3">高优先级</option>
+                <option value="2" selected>中优先级</option>
+                <option value="1">低优先级</option>
               </select>
             </div>
-          </div>
-          <div id="dueFields" hidden>
-            <div class="row">
-              <label for="dueDay">预期完成时间（可选）</label>
-              <button type="button" class="quiet push" id="addDue">
-                ＋ 添加时间
-              </button>
+            <div id="dueFields" hidden>
+              <div class="row">
+                <label for="dueDay">预期完成时间（可选）</label>
+                <button type="button" class="quiet push" id="addDue">
+                  ＋ 添加时间
+                </button>
+              </div>
+              <div class="row" id="dueControls" hidden>
+                <input
+                  id="dueDay"
+                  type="date"
+                  required
+                  disabled
+                  min="0001-01-01"
+                  max="9999-12-31"
+                />
+                <select id="dueHour" aria-label="预期完成小时"></select>
+                <button type="button" id="clearDue" class="quiet">清除</button>
+              </div>
             </div>
-            <div class="row" id="dueControls" hidden>
-              <input
-                id="dueDay"
-                type="date"
-                required
-                disabled
-                min="0001-01-01"
-                max="9999-12-31"
-              />
-              <select id="dueHour" aria-label="预期完成小时"></select>
-              <button type="button" id="clearDue" class="quiet">清除</button>
-            </div>
-            <small id="dueWarning" role="status"></small>
           </div>
-          <div class="row note-head">
-            <label for="note">详情</label>
-            <button id="openNote" type="button" class="quiet push" hidden>
-              用默认应用打开 .md ↗
-            </button>
-          </div>
-          <textarea
-            id="note"
-            rows="5"
-            placeholder="记录进展、下一步或要检查的地方"
-          ></textarea>
-          <small id="imageStatus" role="status"></small>
-          <div id="progressSection" hidden>
-            <div class="row links">
-              <span>进度记录</span>
-              <button type="button" class="quiet push" id="addProgress" aria-controls="progressText" aria-expanded="false">＋ 追加进度</button>
+          <small id="dueWarning" role="status"></small>
+          <div class="editor-panes">
+            <div id="paneSplitter" role="separator" aria-orientation="vertical"
+              aria-label="调整进度栏宽度" aria-controls="progressSection"
+              aria-valuemin="26" aria-valuemax="60" aria-valuenow="36"
+              tabindex="0" title="左右拖动调整宽度，双击恢复默认"></div>
+            <div class="note-pane">
+              <div class="row note-head">
+                <label for="note">正文</label>
+                <button id="openNote" type="button" class="quiet push" hidden>
+                  用默认应用打开 .md ↗
+                </button>
+              </div>
+              <textarea
+                id="note"
+                rows="5"
+                placeholder="记录进展、下一步或要检查的地方"
+              ></textarea>
+              <small id="imageStatus" role="status"></small>
             </div>
-            <textarea id="progressText" rows="2" hidden aria-label="追加进度"
-              placeholder="记录进展、结论或下一步，保存任务时追加"></textarea>
-            <div id="history"></div>
+            <div id="progressSection" hidden>
+              <div class="row links">
+                <span>进度记录</span><small id="progressCount" class="task-only"></small>
+                <button type="button" class="quiet push" id="addProgress" aria-controls="progressText" aria-expanded="false">＋ 追加进度</button>
+              </div>
+              <textarea id="progressText" rows="2" hidden aria-label="追加进度"
+                placeholder="写下进展，保存任务时追加"></textarea>
+              <div id="history"></div>
+              <small id="progressStatus" role="status"></small>
+            </div>
           </div>
           <details id="projectHistory" hidden>
             <summary id="completedCount"></summary>
             <div id="completedTasks"></div>
           </details>
-          <div class="row links">
-            <span id="linkLabel"></span
-            ><button class="quiet push" type="button" id="addRef">
-              ＋ 添加关联
-            </button>
+          <div class="ref-bar">
+            <div class="row links">
+              <button class="quiet" type="button" id="toggleRefs" aria-controls="refs" aria-expanded="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                <span id="linkLabel"></span><small id="refCount"></small>
+              </button>
+              <span id="refSummary"></span>
+              <button class="quiet push" type="button" id="addRef">
+                ＋ 添加关联
+              </button>
+            </div>
+            <div id="refs"></div>
           </div>
-          <div id="refs"></div>
           <div id="formError" role="alert"></div>
-          <p class="meta" id="dates"></p>
         </div>
         <div class="row actions">
           <button class="danger plain" type="button" id="remove">
             <svg viewBox="0 0 24 24">
               <path d="M3 6h18M9 6V3h6v3M6 6l1 14h10l1-14m-8 4v6m4-6v6" /></svg
-            >删除</button
-          ><button class="push primary">保存</button>
+            >删除</button>
+          <p class="meta" id="dates"></p>
+          <button class="push primary">保存</button>
         </div>
       </form>
+      <div id="progressMenu" role="group" aria-label="进度操作" hidden>
+        <button type="button" data-action="edit">编辑</button>
+        <button type="button" data-action="copy">复制</button>
+        <button type="button" data-action="delete">删除</button>
+      </div>
     </dialog>
     <div id="toast" hidden role="status"></div>
     <script src="editor.bundle.js"></script>

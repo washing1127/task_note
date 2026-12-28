@@ -180,6 +180,13 @@
     }
     NSDictionary *request = message.body;
     NSString *op = request[@"op"], *body = request[@"body"];
+    if ([op isEqual:@"copyProgress"] && [body isKindOfClass:NSString.class]) {
+        NSPasteboard *pasteboard = NSPasteboard.generalPasteboard;
+        [pasteboard clearContents];
+        BOOL copied = [pasteboard setString:body forType:NSPasteboardTypeString];
+        reply(@(copied), copied ? nil : @"复制失败");
+        return;
+    }
     if ([op isEqual:@"picgoCheck"] || [op isEqual:@"picgoUpload"]) {
         BOOL upload = [op isEqual:@"picgoUpload"];
         NSInteger port = [request[@"port"] integerValue];
